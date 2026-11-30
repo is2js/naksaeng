@@ -5,6 +5,7 @@ import { RoomZoneNotice } from './room-zone-notice';
 import { loadCatalog, mapFromQuery } from './catalog';
 import { hasValidMapQuery } from './household-catalog';
 import { waitForHouseholdSelection } from './household-selector';
+import { beginBuildingMapLoad } from '../site-preview/building-map-load';
 import {
   clearHouseholdVerificationSession,
   loadHouseholdVerificationConfig,
@@ -349,6 +350,16 @@ export class ShowcaseApp {
   }
 
   async start(): Promise<void> {
+    // Only the ordinary wizard entry is certain before the catalog resolves.
+    // Never download the site model on a share, direct building/unit or card URL.
+    const query = new URLSearchParams(window.location.search);
+    const plainPicker = !window.location.hash && !query.has('map') && query.get('buildingPicker') !== 'cards';
+    let initialMapLoad = plainPicker ? beginBuildingMapLoad() : undefined;
+    const getVerificationConfig = (): Promise<HouseholdVerificationConfigV1> =>
+      loadHouseholdVerificationConfig().catch(() => ({
+        schemaVersion: 1, enabled: false, provider: 'google-apps-script', endpoint: '', timeoutMs: 8_000,
+      }));
+    const earlyConfig = plainPicker ? getVerificationConfig() : null;
     const { catalog, fallback } = await loadCatalog();
     this.catalog = catalog;
     try {
@@ -367,6 +378,7 @@ export class ShowcaseApp {
         history.replaceState(null, '', url);
       }
     } catch (error) {
+      initialMapLoad?.controller.abort();
       console.warn('[bunfirvil] invalid read-only share', error);
       this.mount.innerHTML = `<main class="fatal-shell">
         <h1>공유 링크를 열 수 없습니다</h1>
@@ -383,25 +395,17 @@ export class ShowcaseApp {
     this.accessRole = existingVerification?.role || null;
     this.authenticatedNickname = existingVerification?.nickname || '';
     if (!hasRequestedMap || !existingVerification || (!this.readOnlyShare && existingVerification.scope === 'share' && existingVerification.role !== 'operator')) {
-      let verificationConfig: HouseholdVerificationConfigV1;
-      try {
-        verificationConfig = await loadHouseholdVerificationConfig();
-      } catch {
-        verificationConfig = {
-          schemaVersion: 1,
-          enabled: false,
-          provider: 'google-apps-script',
-          endpoint: '',
-          timeoutMs: 8_000,
-        };
-      }
-      const verification = await waitForHouseholdSelection(
+      const verificationConfig = await (earlyConfig ?? getVerificationConfig());
+      const verificationResult = waitForHouseholdSelection(
         this.mount,
         catalog,
         fallback,
         verificationConfig,
         this.readOnlyShare,
+        initialMapLoad,
       );
+      initialMapLoad = undefined;
+      const verification = await verificationResult;
       const selection = verification.selection;
       this.accessRole = verification.role;
       this.authenticatedNickname = verification.nickname;
@@ -419,6 +423,7 @@ export class ShowcaseApp {
         history.replaceState(null, '', url);
       }
     }
+    initialMapLoad?.controller.abort();
     this.currentMap = mapFromQuery(catalog, window.location.search);
     this.planVariant = planVariantDefinition(
       this.currentMap.unitType,

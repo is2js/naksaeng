@@ -29,7 +29,7 @@ function observedSiteModels(page: Page): string[] {
   return requests;
 }
 
-async function openWhileModelIsDelayed(page: Page, loadingScreenshot?: string) {
+async function openWhileModelIsDelayed(page: Page, loadingScreenshot?: string, checkCatalogOverlap = false) {
   // Capture even a transient card render, then hold the model network response
   // until the real loading state has been measured.
   await page.addInitScript(() => {
@@ -46,6 +46,15 @@ async function openWhileModelIsDelayed(page: Page, loadingScreenshot?: string) {
   const modelGate = new Promise<void>((resolve) => { releaseModel = resolve; });
   let requested = false;
   const modelRoute = (url: URL) => isSiteModel(url);
+  const catalogRoute = (url: URL) => url.pathname.endsWith('/generated/catalog.v1.json');
+  let releaseCatalog!: () => void;
+  const catalogGate = new Promise<void>(resolve => { releaseCatalog = resolve; });
+  let catalogRequested = false;
+  if (checkCatalogOverlap) await page.route(catalogRoute, async route => {
+    catalogRequested = true;
+    await catalogGate;
+    await route.continue();
+  });
   await page.route(modelRoute, async route => {
     requested = true;
     await modelGate;
@@ -54,7 +63,11 @@ async function openWhileModelIsDelayed(page: Page, loadingScreenshot?: string) {
   let frame: { width: number; height: number } | null = null;
   try {
     await page.goto('./', { waitUntil: 'domcontentloaded' });
+    if (checkCatalogOverlap) await expect.poll(() => catalogRequested, { timeout: 30_000 }).toBe(true);
+    // The default route must start fetching the real model before the catalog
+    // responds; otherwise a slow catalog reintroduces a serial network trip.
     await expect.poll(() => requested, { timeout: 30_000 }).toBe(true);
+    releaseCatalog();
     const loading = map(page, 'loading');
     await expect(loading).toBeVisible();
     await expect(loading.getByRole('status')).toContainText(/불러오는 중/);
@@ -64,6 +77,7 @@ async function openWhileModelIsDelayed(page: Page, loadingScreenshot?: string) {
     expect(frame?.height ?? 0).toBeGreaterThan(200);
     if (loadingScreenshot) await page.screenshot({ path: loadingScreenshot, animations: 'disabled' });
   } finally {
+    releaseCatalog();
     releaseModel();
   }
   await expect(map(page)).toBeVisible({ timeout: 30_000 });
@@ -72,6 +86,7 @@ async function openWhileModelIsDelayed(page: Page, loadingScreenshot?: string) {
   expect(readyFrame?.height).toBeCloseTo(frame!.height, 0);
   expect(await page.evaluate(() => (window as Window & { __buildingCardsRendered?: boolean }).__buildingCardsRendered)).toBe(false);
   await page.unroute(modelRoute);
+  if (checkCatalogOverlap) await page.unroute(catalogRoute);
 }
 
 async function zoom(page: Page): Promise<number> {
@@ -144,7 +159,10 @@ async function findFacilitySurfacePoint(page: Page, id: string) {
 
 test('main desktop wizard stays on its map while loading, outlines a single building and confirms the unit step', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 960 });
-  await openWhileModelIsDelayed(page, testInfo.outputPath('desktop-in-map-loading.png'));
+  const modelRequests = observedSiteModels(page);
+  await openWhileModelIsDelayed(page, testInfo.outputPath('desktop-in-map-loading.png'), true);
+  expect(modelRequests).toHaveLength(1);
+  const originalCanvas = await canvas(page).evaluateHandle(node => node);
   await expect(page.locator('.household-wizard-progress button b')).toHaveText(expectedWizardTitles);
   await expect(page.locator('.household-topbar')).toBeVisible();
   await expect(step(page, 'building')).toHaveAttribute('aria-current', 'step');
@@ -201,6 +219,9 @@ test('main desktop wizard stays on its map while loading, outlines a single buil
   await expect(step(page, 'building')).toHaveAttribute('aria-current', 'step');
   await expect(page.locator('#household-building-detail')).toBeHidden();
   await expectOverview(page);
+  expect(await canvas(page).evaluate((node, original) => node === original, originalCanvas)).toBe(true);
+  await originalCanvas.dispose();
+  expect(modelRequests).toHaveLength(1);
   await expect(desktopList.locator('[data-map-building="105"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(canvas(page)).toHaveAttribute('data-outline-building', '105');
   await expect(action(page)).toHaveText(/105동 세대 선택/);

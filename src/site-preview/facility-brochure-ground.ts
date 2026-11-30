@@ -1,8 +1,9 @@
 import {
-  BufferGeometry, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, Raycaster,
+  BufferGeometry, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial,
   ShapeUtils, Vector2, Vector3, type Object3D,
 } from 'three';
 import { UPPER_MAIN_DECK } from './site-upper-main-layout';
+import { siteTerrainSampler } from './site-terrain-sampler';
 
 type XZ = readonly [number, number];
 type XYZ = readonly [number, number, number];
@@ -70,11 +71,13 @@ class BrochureBatch {
 
 function sampling(model: Object3D): (p: XZ, fallback: number) => number {
   const terrain = model.getObjectByName('SM_Parcels_Roads_And_Stream');
-  const ray = new Raycaster(new Vector3(), new Vector3(0, -1, 0), 0, 100);
-  return (p, fallback) => {
-    ray.ray.origin.set(p[0], 35, p[1]);
-    return (terrain && ray.intersectObject(terrain, true).find(({ object }) => object.visible)?.point.y) ?? fallback;
-  };
+  const park = plan(POINTS.park), retail = plan(POINTS.retail);
+  // Hundreds of ring and facade vertices reuse the same two small patches of
+  // frozen parcel geometry. Index these triangles once instead of raycasting
+  // the entire district for every curb, shrub, and window sill.
+  return siteTerrainSampler(terrain ? [terrain] : [],
+    [Math.min(park[0],retail[0])-26, Math.min(park[1],retail[1])-26],
+    [Math.max(park[0],retail[0])+26, Math.max(park[1],retail[1])+26], {originY:35,far:100});
 }
 
 function omitLegacy(model: Object3D, ids: string[], mask: (p: Vector3, material: string) => boolean): void {

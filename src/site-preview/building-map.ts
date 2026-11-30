@@ -1,13 +1,17 @@
 import type { SiteViewer } from './viewer';
+import { beginBuildingMapLoad, type BuildingMapLoad } from './building-map-load';
 import './building-map.css';
 
 export interface BuildingMap {
   select(id: string | null, animate?: boolean): void;
   reset(): void;
+  park(): boolean;
+  restore(id: string | null): boolean;
   dispose(): void;
 }
 
 export interface BuildingMapOptions {
+  initialLoad?: BuildingMapLoad;
   buildingIds: ReadonlySet<string>;
   selectedId?: string | null;
   cardFallbackHref: string;
@@ -96,6 +100,7 @@ export function mountBuildingMap(host: HTMLElement, options: BuildingMapOptions)
   let facilityMode = false;
   let disposed = false;
   let pagePaused = false;
+  let parked = false;
   let retryRequiresReload = false;
   let panPointer: { id: number; x: number; y: number; dragging: boolean; repeating: boolean } | null = null;
   let panTimer = 0;
@@ -196,10 +201,11 @@ export function mountBuildingMap(host: HTMLElement, options: BuildingMapOptions)
     if (restoreFocus) retry.focus({ preventScroll: true });
   }
 
-  async function load(): Promise<void> {
+  async function load(prepared?: BuildingMapLoad): Promise<void> {
     if (disposed) return;
     loading?.abort();
-    const attempt = new AbortController();
+    const work = prepared ?? beginBuildingMapLoad();
+    const attempt = work.controller;
     loading = attempt;
     const restoreFocus = document.activeElement === retry;
     shell.dataset.buildingMapState = 'loading';
@@ -210,12 +216,12 @@ export function mountBuildingMap(host: HTMLElement, options: BuildingMapOptions)
     if (restoreFocus) status.focus({ preventScroll: true });
     let importFailed = true;
     try {
-      const { mountSiteViewer } = await import('./viewer');
+      const { mountSiteViewer } = await work.module;
       importFailed = false;
       if (attempt.signal.aborted) return;
       const mounted = await mountSiteViewer({
         viewport, compass, markerLayer, markers, buildingIds: options.buildingIds,
-        selectionOverlay, signal: attempt.signal,
+        selectionOverlay, signal: attempt.signal, modelBytes: work.bytes,
         onSelect: options.onSelect,
         onLost: () => showError(attempt),
         onFacilityMode: setFacilityMode,
@@ -248,7 +254,9 @@ export function mountBuildingMap(host: HTMLElement, options: BuildingMapOptions)
       options.onReady?.();
       if (restoreMapFocus) controls.querySelector<HTMLButtonElement>('[data-site-zoom="in"]')?.focus({ preventScroll: true });
     } catch {
+      // A failed viewer import must not leave a large response downloading.
       showError(attempt, importFailed);
+      attempt.abort();
     }
   }
 
@@ -349,14 +357,34 @@ export function mountBuildingMap(host: HTMLElement, options: BuildingMapOptions)
   }, listeners);
   window.addEventListener('pageshow', () => {
     pagePaused = false;
-    viewer?.resume();
+    if (!parked) viewer?.resume();
   }, listeners);
   options.signal?.addEventListener('abort', dispose, { ...listeners, once: true });
   if (options.signal?.aborted) dispose();
   else {
     host.append(shell);
     select(selected, false);
-    void load();
+    const initial = options.initialLoad;
+    delete options.initialLoad;
+    void load(initial);
   }
-  return { select, reset, dispose };
+  return { select, reset, dispose,
+    park() {
+      if (!viewer || facilityMode || shell.dataset.buildingMapState !== 'ready') return false;
+      stopPadPan();
+      parked = true;
+      viewer.pause();
+      return true;
+    },
+    restore(id) {
+      if (!parked || !viewer || disposed || shell.dataset.buildingMapState !== 'ready') return false;
+      parked = false;
+      selected = id;
+      viewer.select(id, false, false);
+      viewer.reset(false);
+      if (!pagePaused) viewer.resume();
+      syncSelection();
+      return true;
+    },
+  };
 }

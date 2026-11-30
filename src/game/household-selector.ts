@@ -21,6 +21,7 @@ import {
 } from './household-verification';
 import { resetAllBunfirvilLocalData } from '../shared/storage';
 import { mountBuildingMap, type BuildingMap } from '../site-preview/building-map';
+import type { BuildingMapLoad } from '../site-preview/building-map-load';
 import '../styles/household-input.css';
 import '../styles/household-building-map.css';
 
@@ -186,6 +187,7 @@ export function waitForHouseholdSelection(
   fallback: boolean,
   verificationConfig: HouseholdVerificationConfigV1,
   shareAuthentication = false,
+  initialMapLoad?: BuildingMapLoad,
 ): Promise<HouseholdSelectionResultV1> {
   return new Promise((resolve) => {
     let selected: HouseholdSelectionV1 | null = null;
@@ -293,6 +295,7 @@ export function waitForHouseholdSelection(
     const mapHost = useBuildingMap ? mount.querySelector<HTMLElement>('#household-building-map-host') : null;
     let buildingMap: BuildingMap | null = null;
     let buildingMapEvents: AbortController | null = null;
+    let releaseTimer: number | undefined;
     let mapCandidateId: string | null = null;
 
     const paintMapChoice = (): void => {
@@ -309,6 +312,9 @@ export function waitForHouseholdSelection(
     };
 
     const releaseBuildingMap = (): void => {
+      window.clearTimeout(releaseTimer);
+      initialMapLoad?.controller.abort();
+      initialMapLoad = undefined;
       buildingMapEvents?.abort();
       buildingMapEvents = null;
       buildingMap?.dispose();
@@ -320,13 +326,24 @@ export function waitForHouseholdSelection(
     };
 
     const startBuildingMap = (): void => {
-      if (!mapHost?.isConnected || !mapStage || buildingMapEvents) return;
+      if (!mapHost?.isConnected || !mapStage) return;
+      window.clearTimeout(releaseTimer);
+      if (buildingMapEvents) {
+        if (!mapStage.hidden) return;
+        mapStage.hidden = false;
+        if (buildingMap?.restore(mapCandidateId)) {
+          paintMapChoice();
+          return;
+        }
+        releaseBuildingMap();
+      }
       const events = new AbortController();
       buildingMapEvents = events;
       mapStage.hidden = false;
       const cardsUrl = new URL(window.location.href);
       cardsUrl.searchParams.set('buildingPicker', 'cards');
       buildingMap = mountBuildingMap(mapHost, {
+        initialLoad: initialMapLoad,
         buildingIds: selectableBuildingIds,
         selectedId: mapCandidateId,
         cardFallbackHref: cardsUrl.href,
@@ -349,6 +366,7 @@ export function waitForHouseholdSelection(
           if (focusedList) mapHost.querySelector<HTMLButtonElement>('[data-site-retry]')?.focus({ preventScroll: true });
         },
       });
+      initialMapLoad = undefined;
     };
 
     mapStage?.addEventListener('click', (event) => {
@@ -551,7 +569,13 @@ export function waitForHouseholdSelection(
       if (!building) return;
       chosenBuildingId = buildingId;
       mapCandidateId = buildingId;
-      releaseBuildingMap();
+      if (mapStage && buildingMap?.park()) {
+        mapStage.hidden = true;
+        window.clearTimeout(releaseTimer);
+        // A quick back need not rebuild the entire site. Don't retain a GPU
+        // context indefinitely on the unit/nickname steps (especially phones).
+        releaseTimer = window.setTimeout(releaseBuildingMap, 90_000);
+      } else releaseBuildingMap();
       selected = null;
       resetNicknameVerification(true);
       if (shareAuthentication) {

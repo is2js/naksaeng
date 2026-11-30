@@ -1,5 +1,5 @@
 import {
-  Box3, BufferGeometry, Color, DoubleSide, Float32BufferAttribute, InstancedMesh, Matrix3, Matrix4, Mesh,
+  Box3, BufferGeometry, Color, DoubleSide, Float32BufferAttribute, InstancedMesh, Matrix4, Mesh,
   MeshBasicMaterial, Object3D, Raycaster, Scene, Vector2, Vector3,
   type Intersection, type OrthographicCamera, type WebGLRenderer,
 } from 'three';
@@ -7,6 +7,7 @@ import { FACILITY_STYLES, isSiteFacilityDetail, type FacilityScreenPoint } from 
 import { SITE_FACILITIES } from './facility-markers';
 import { createFacilityFootprint } from './facility-footprints';
 import type { FacilityDetailId } from './facility-detail-data';
+import { siteTerrainSampler } from './site-terrain-sampler';
 
 type Facility = typeof SITE_FACILITIES[number];
 type Shape = typeof FACILITY_STYLES[Facility['kind']]['shape'];
@@ -74,16 +75,17 @@ export function createGroundFacilities(model: Object3D, buildingMeshes: Readonly
   const daycareStructure = surfaceMeshes(model, DAYCARE_STRUCTURE);
   const siteSurfaces = [...terraces, ...ground];
   const down = new Raycaster(new Vector3(), new Vector3(0, -1, 0), 0, 210);
-  const normal = new Vector3(), normalMatrix = new Matrix3();
+  const pins = SITE_FACILITIES.filter(f => isPriorityMarker(f.kind));
+  const px = pins.map(f => f.x), pz = pins.map(f => f.z);
+  const priorityHeight = siteTerrainSampler(siteSurfaces,
+    [Math.min(...px)-1, Math.min(...pz)-1], [Math.max(...px)+1, Math.max(...pz)+1],
+    {originY:100,far:210,minAbsNormalY:.38});
   function prioritySurfaceY(x: number, z: number): number | undefined {
     // Use the highest local plaza, path or podium surface, not the ground
     // hidden underneath it. Check immediately around joints between paving levels.
     let height = -Infinity;
     for (const [dx, dz] of PRIORITY_MARKER_SAMPLES) {
-      down.ray.origin.set(x + dx, 100, z + dz);
-      const hit = down.intersectObjects(siteSurfaces, false).find(({ face, object }) => face
-        && Math.abs(normal.copy(face.normal).applyNormalMatrix(normalMatrix.getNormalMatrix(object.matrixWorld)).y) > .38);
-      if (hit) height = Math.max(height, hit.point.y);
+      height = Math.max(height, priorityHeight([x+dx,z+dz], -Infinity));
     }
     return Number.isFinite(height) ? height : undefined;
   }

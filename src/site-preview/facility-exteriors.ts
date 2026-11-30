@@ -2245,11 +2245,12 @@ function southPromenades(model: Object3D): void {
   });
   const footprint = SITE_FACILITIES.find(({ id }) => id === 'community-1')?.footprint;
   const roof = footprint?.surface === 'terrain' ? footprint.outline : [];
-  const ray = new Raycaster(new Vector3(), new Vector3(0, -1, 0));
-  const ground = (p: XZ): number => {
-    ray.ray.origin.set(p[0], 36, p[1]);
-    return ray.intersectObjects(groundBatches, false)[0]?.point.y ?? .48;
-  };
+  // Route, curbs and planted shoulders sample the same unchanged triangles.
+  const routePoints = [...COMMUNITY_PROMENADE, ...PARK_PATHS.flat()].map(([x,z]) => plan(x,z));
+  const xs = routePoints.map(p => p[0]), zs = routePoints.map(p => p[1]);
+  const sample = siteTerrainSampler(groundBatches, [Math.min(...xs)-3, Math.min(...zs)-3],
+    [Math.max(...xs)+3, Math.max(...zs)+3], {originY:36, far:Infinity});
+  const ground = (p: XZ): number => sample(p, .48);
   const group = new Group();
   group.name = PROMENADE;
   const promenade = roundedRoute(COMMUNITY_PROMENADE.map(([x, z]) => plan(x, z)));

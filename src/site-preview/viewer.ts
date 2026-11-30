@@ -23,7 +23,7 @@ const decoderUrls: Record<string, string> = {
 
 export interface SiteViewer {
   select(id: string | null, animate?: boolean, focus?: boolean): void;
-  reset(): void;
+  reset(animate?: boolean): void;
   zoom(by: number): void;
   pan(dx: number, dy: number): void;
   pause(): void;
@@ -39,6 +39,7 @@ interface Options {
   buildingIds: ReadonlySet<string>;
   selectionOverlay: HTMLElement;
   signal: AbortSignal;
+  modelBytes?: Promise<ArrayBuffer>;
   onSelect(id: string): void;
   onLost(): void;
   onViewChange?(canReset: boolean): void;
@@ -98,9 +99,10 @@ export async function mountSiteViewer(options: Options): Promise<SiteViewer> {
   if (typeof WebAssembly === 'undefined' || typeof Worker === 'undefined') {
     throw new Error('이 환경에서 단지 모형을 디코딩할 수 없습니다.');
   }
-  const response = await fetch(modelUrl, { signal: options.signal });
-  if (!response.ok) throw new Error(`단지 모형: HTTP ${response.status}`);
-  const bytes = await response.arrayBuffer();
+  const bytes = await (options.modelBytes ?? fetch(modelUrl, { signal: options.signal }).then(response => {
+    if (!response.ok) throw new Error(`단지 모형: HTTP ${response.status}`);
+    return response.arrayBuffer();
+  }));
   options.signal.throwIfAborted();
   // Serve only the WASM decoder from this static site. Unsupported clients
   // keep using the same wizard with legacy cards.
@@ -119,9 +121,7 @@ export async function mountSiteViewer(options: Options): Promise<SiteViewer> {
     const canvas = gpu.domElement;
     const world = new Scene();
     world.add(model);
-    world.updateMatrixWorld(true);
     refineFacilityExteriors(model);
-    world.updateMatrixWorld(true);
 
     const groups = new Map<string, Object3D>();
     const pickables: Mesh[] = [];
@@ -226,6 +226,7 @@ export async function mountSiteViewer(options: Options): Promise<SiteViewer> {
 
     let disposed = false;
     let paused = false;
+    let ownerPaused = false;
     let pausedAt = 0;
     let renderFrame = 0;
     let cameraPhase: CameraPhase = 'overview';
@@ -300,7 +301,7 @@ export async function mountSiteViewer(options: Options): Promise<SiteViewer> {
     };
 
     function queueRender(): void {
-      if (!disposed && !paused && !document.hidden && !renderFrame) renderFrame = requestAnimationFrame(render);
+      if (!disposed && !paused && !document.hidden && options.viewport.isConnected && !renderFrame) renderFrame = requestAnimationFrame(render);
     }
 
     function capturePose(): CameraPose {
@@ -457,7 +458,8 @@ export async function mountSiteViewer(options: Options): Promise<SiteViewer> {
 
     function render(now: number): void {
       renderFrame = 0;
-      if (disposed || paused || document.hidden || facilityVisit?.detail) return;
+      if (disposed || paused || document.hidden || !options.viewport.isConnected || !options.viewport.clientWidth
+          || !options.viewport.clientHeight || facilityVisit?.detail) return;
       if (cameraMove) {
         const move = cameraMove;
         const progress = Math.max(0, Math.min(1, (now - move.startedAt) / move.duration));
@@ -545,8 +547,9 @@ export async function mountSiteViewer(options: Options): Promise<SiteViewer> {
     }
 
     function resize(): void {
-      w = Math.max(1, options.viewport.clientWidth);
-      h = Math.max(1, options.viewport.clientHeight);
+      if (disposed || !options.viewport.isConnected || !options.viewport.clientWidth || !options.viewport.clientHeight) return;
+      w = options.viewport.clientWidth;
+      h = options.viewport.clientHeight;
       // Fit in north-up view even when the user resizes the frame while orbiting.
       const normal = new Vector3(0, Math.cos(INITIAL_PITCH), -Math.sin(INITIAL_PITCH));
       let projectedX = 1;
@@ -675,7 +678,7 @@ export async function mountSiteViewer(options: Options): Promise<SiteViewer> {
       queueRender();
     }
 
-    function pause(): void {
+    function suspendFrames(): void {
       if (paused) return;
       paused = true;
       pausedAt = performance.now();
@@ -683,18 +686,26 @@ export async function mountSiteViewer(options: Options): Promise<SiteViewer> {
       renderFrame = 0;
     }
 
-    function resume(): void {
+    function resumeFrames(): void {
       if (paused && cameraMove) cameraMove.startedAt += performance.now() - pausedAt;
       paused = false;
       queueRender();
     }
+
+    function syncVisibility(): void {
+      if (ownerPaused || document.hidden) suspendFrames();
+      else resumeFrames();
+    }
+
+    function pause(): void { ownerPaused = true; syncVisibility(); }
+    function resume(): void { ownerPaused = false; syncVisibility(); }
 
     canvas.addEventListener('webglcontextlost', (event) => {
       event.preventDefault();
       pause();
       options.onLost();
     }, { signal });
-    document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); else resume(); }, { signal });
+    document.addEventListener('visibilitychange', syncVisibility, { signal });
     prefersReduced.addEventListener('change', () => {
       const move = cameraMove;
       if (prefersReduced.matches && move) tweenTo(move.to, move.phase, false);
@@ -709,8 +720,8 @@ export async function mountSiteViewer(options: Options): Promise<SiteViewer> {
 
     return {
       select,
-      reset() {
-        if (!facilityVisit) tweenTo(initialPose, 'overview');
+      reset(animate = true) {
+        if (!facilityVisit) tweenTo(initialPose, 'overview', animate);
       },
       zoom(by) {
         if (facilityVisit) return;

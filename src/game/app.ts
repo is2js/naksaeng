@@ -38,7 +38,7 @@ import { isMapPanDrag } from './pointer-gesture';
 import { laserPointerIsTap } from './laser-pointer-gesture';
 import { LaserReferenceNotice } from './laser-reference-notice';
 import { BUNDANG_MINUS_OPTION_ID, isBundangMinusOption } from './minus-option';
-import { COOKTOP_OPTION_IDS } from './bundang-option-layout';
+import { COOKTOP_OPTION_IDS, SMART_LIGHTING_OPTION_ID } from './bundang-option-layout';
 import { snapFurnitureToNearestWall } from './interior-wall-snap';
 import { stageOptionChipActionFromPath } from './stage-option-chip-action';
 import { guidePageUrl } from '../guides/navigation';
@@ -3913,7 +3913,7 @@ export class ShowcaseApp {
     const modelCount = active?.count ?? choices[0]?.count ?? 2;
     const models = systemAcModelConfigurations(this.currentMap.unitType, tier, modelCount);
     const modelDetails = models.length ? `
-      <details class="system-ac-models">
+      <details class="option-components system-ac-models">
         <summary>${modelCount}대 구성 · 모델명 보기</summary>
         ${tier === 'general' ? '<p>일반형은 삼성 또는 LG 중 계약 시 제조사를 선택합니다. 현재 대수 선택만으로 제조사가 정해지지는 않습니다.</p>' : ''}
         ${models.map((item) => {
@@ -3964,8 +3964,7 @@ export class ShowcaseApp {
     const priceMarkup = option.quoteMode === 'discount-metadata-only' && discountMetadata
       ? `<strong class="minus-option-discounts"><span>공급가 감액 −${numberFormat.format(discountMetadata.supplyPriceWon)}원</span><span>발코니 감액 −${numberFormat.format(discountMetadata.balconyExtensionWon)}원</span><em>현재 옵션 합계 제외</em></strong>`
       : `<strong>+ ${numberFormat.format(option.price)}원${option.activePriceVariantLabel ? `<em class="price-variant-label">${escapeHtml(option.activePriceVariantLabel)}</em>` : ''}</strong>`;
-    return `
-      <label class="option-card ${selected ? 'is-selected' : ''} ${this.selectedStageOptionId === option.id ? 'is-world-linked' : ''} ${locked ? 'is-option-locked' : ''}" data-option-card-id="${escapeHtml(option.id)}" ${locked ? 'aria-disabled="true"' : ''}>
+    const selection = `
         <span class="option-preview ${option.previewUrl ? '' : 'is-fallback'}">${preview}<i>${escapeHtml(option.category.slice(0, 1))}</i><em>${selected ? '적용됨' : 'PREVIEW'}</em></span>
         <span class="option-copy">
           <span class="option-category">${escapeHtml(option.category)}</span>
@@ -3976,8 +3975,26 @@ export class ShowcaseApp {
         </span>
         <input type="checkbox" data-option-id="${escapeHtml(option.id)}" ${selected ? 'checked' : ''} ${locked ? 'disabled' : ''} />
         <span class="check-ui" aria-hidden="true"></span>
-      </label>
     `;
+    const card = `class="option-card ${selected ? 'is-selected' : ''} ${this.selectedStageOptionId === option.id ? 'is-world-linked' : ''} ${locked ? 'is-option-locked' : ''}" data-option-card-id="${escapeHtml(option.id)}"`;
+    if (option.id !== SMART_LIGHTING_OPTION_ID) return `<label ${card} ${locked ? 'aria-disabled="true"' : ''}>${selection}</label>`;
+    // The disclosure is a sibling of the checkbox label: reading the spec never buys the option.
+    return `<article ${card}>
+      <label class="option-component-choice">${selection}</label>
+      <details class="option-components">
+        <summary>스마트 조명 구성 보기</summary>
+        <p>전시관 조명 배열을 ${escapeHtml(this.currentMap.unitType)} 평면에 맞춘 시안입니다. 실제 설치 위치와 다를 수 있습니다.</p>
+        <ul>
+          <li>거실·주방·복도 다운라이트 특화</li>
+          <li>거실 다운라이트 디밍 제어 (밝기 12단계)</li>
+          <li>거실 커튼박스 간접조명</li>
+          <li>침실 디밍 제어 (색온도·밝기 12단계)</li>
+          <li>욕실 센서미등 겸용 다운라이트</li>
+          <li>거실 스마트 디스플레이 스위치</li>
+          <li>침실 스마트 디스플레이 스위치</li>
+        </ul>
+      </details>
+    </article>`;
   }
 
   private defaultCooktopCard(): string {

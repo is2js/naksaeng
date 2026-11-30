@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { fetchJson, resolveProjectUrl, resolveReferencedUrl } from './base';
 import { cameraZoomAfterWheel, clampCameraZoom, RPG_CAMERA_BASE_ZOOM, RPG_CAMERA_MOBILE_MEDIA_QUERY } from './camera';
 import { CeilingActorMask, isCeilingActorOccluder, isFadeableCeilingAppliance, prepareCeilingFade, updateCeilingFade } from './ceiling-actor-mask';
+import { createDownlightSpill } from './downlight-spill';
 import { laserPointerWorldPoint } from './laser-pointer-projection';
 import { apartmentWindowPaneProfile } from './apartment-window-pane';
 import { createEntrySlidingPanel, createEntrySlidingRail } from './entry-partition-model';
@@ -26,6 +27,7 @@ import {
   KITCHEN_COOKTOP_MOUNT_HEIGHT_METERS,
   refineBundangOptionProps,
   replacedBundangOpeningIds,
+  SMART_LIGHTING_OPTION_ID,
   synchronizeBundangMinusOptionGeometryState,
 } from './bundang-option-layout';
 import { associateOptionSources } from './option-prop-selection';
@@ -375,12 +377,32 @@ export const STRUCTURAL_PROP_ASSETS: RuntimeAsset[] = [
     ],
   },
   {
-    assetId: 'ceiling-smart-downlight', rendererKind: 'procedural', mountingKind: 'ceiling',
-    defaultDimensionsMeters: [0.16, 0.16, 0.06],
+    assetId: 'ceiling-flush-panel', rendererKind: 'procedural', mountingKind: 'ceiling',
+    defaultDimensionsMeters: [.57, .57, .035],
     parts: [
-      { shape: 'cylinder', scale: [1, 1, 0.36], offset: [0, 0, 0.18], materialRole: 'primary' },
-      { shape: 'cylinder', scale: [0.72, 0.72, 0.16], offset: [0, 0, 0.72], materialRole: 'accent' },
-      { shape: 'cylinder', scale: [0.46, 0.46, 0.08], offset: [0, 0, 0.91], materialRole: 'secondary' },
+      { shape: 'box', scale: [1, 1, .72], offset: [0, 0, .47], materialRole: 'ceiling-light-trim' },
+      { shape: 'box', scale: [.91, .91, .14], offset: [0, 0, .89], materialRole: 'ceiling-light-panel' },
+      { shape: 'box', scale: [.91, .91, .12], offset: [0, 0, .08], materialRole: 'ceiling-light-panel' },
+    ],
+  },
+  {
+    assetId: 'ceiling-smart-downlight', rendererKind: 'procedural', mountingKind: 'ceiling',
+    defaultDimensionsMeters: [.105, .105, .035],
+    parts: [
+      { shape: 'vertical-cylinder', scale: [.82, .82, .55], offset: [0, 0, .49], materialRole: 'ceiling-light-recess' },
+      { shape: 'torus', scale: [1, 1, .28], offset: [0, 0, .84], materialRole: 'ceiling-light-trim' },
+      { shape: 'vertical-cylinder', scale: [.68, .68, .10], offset: [0, 0, .79], materialRole: 'ceiling-light-spot' },
+      { shape: 'vertical-cylinder', scale: [.68, .68, .13], offset: [0, 0, .17], materialRole: 'ceiling-light-spot' },
+    ],
+  },
+  {
+    assetId: 'ceiling-curtain-cove', rendererKind: 'procedural', mountingKind: 'ceiling',
+    defaultDimensionsMeters: [1.8, .12, .055],
+    parts: [
+      { shape: 'box', scale: [1, 1, .40], offset: [0, 0, .28], materialRole: 'ceiling-light-trim' },
+      { shape: 'box', scale: [1, .22, .65], offset: [0, -.385, .59], materialRole: 'ceiling-light-trim' },
+      { shape: 'box', scale: [.96, .64, .17], offset: [0, .06, .52], materialRole: 'ceiling-light-recess' },
+      { shape: 'ceiling-cove-glow', scale: [.96, .64, 0], offset: [0, .06, .62], materialRole: 'ceiling-light-cove' },
     ],
   },
   {
@@ -738,6 +760,10 @@ function disposeTree(group: THREE.Group): void {
   }
 }
 
+function isFixedLightingProp(prop: ApartmentInteriorProp | undefined): boolean {
+  return prop?.fixedOptionLayout === true && (prop.installationRole === 'ceiling-light' || prop.installationRole === 'lighting-switch');
+}
+
 /**
  * 사용자가 옮긴 좌표·회전은 유지하되 옵션이 바뀌면 asset/재질/옵션 소유권은
  * 같은 sourcePropId의 최신 base prop에서 다시 가져온다.
@@ -747,12 +773,15 @@ export function mergeEditorPropsWithBase(
   editorProps: ApartmentInteriorProp[] | null,
 ): ApartmentInteriorProp[] {
   if (!editorProps) return baseProps;
+  const hasManagedLighting = baseProps.some(isFixedLightingProp);
   const overridesBySource = new Map<string, ApartmentInteriorProp>();
   const standalone: ApartmentInteriorProp[] = [];
   for (const prop of editorProps) {
     const sourcePropId = String(prop.sourcePropId || '');
     if (sourcePropId) overridesBySource.set(sourcePropId, prop);
-    else if (prop.localDeleted !== true) standalone.push(prop);
+    else if (prop.localDeleted !== true && !(hasManagedLighting && (isFixedLightingProp(prop)
+      || prop.sourceOptionId === SMART_LIGHTING_OPTION_ID
+      || ['ceiling-flush-panel', 'ceiling-smart-downlight', 'ceiling-curtain-cove'].includes(String(prop.assetId))))) standalone.push(prop);
   }
   const mergedBase = baseProps.flatMap((base): ApartmentInteriorProp[] => {
     const sourceId = String(base.id || '');
@@ -762,6 +791,7 @@ export function mergeEditorPropsWithBase(
     // on its former wall or into the clear passage. Stored/user rows stay intact.
     if (isBundangKitchenWallFinishSelectionProxy(base)
       || isFixedPremiumShoeCabinet(base)
+      || isFixedLightingProp(base)
       || base.fixedOptionLayout === true && ['entry-pantry-system-shelf', 'entry-sliding-partition-door'].includes(String(base.sourceOptionId))) return [base];
     if (override.localDeleted === true) return [];
     const yawDeg = Number(override.yawDeg);
@@ -788,6 +818,7 @@ export class ThreeWorldRenderer {
   private readonly camera = new THREE.OrthographicCamera(-12, 12, 12, -12, 0.1, 220);
   private readonly structureRoot = new THREE.Group();
   private readonly propRoot = new THREE.Group();
+  private readonly lightSpillRoot = new THREE.Group();
   private readonly ceilingActorMask: CeilingActorMask;
   private readonly editorSelectionRoot = new THREE.Group();
   private readonly editorGhostRoot = new THREE.Group();
@@ -816,6 +847,7 @@ export class ThreeWorldRenderer {
   private selectedOptionIds: string[] = [];
   private editorProps: ApartmentInteriorProp[] | null = null;
   private editorSelectedPropId = '';
+  private fixedLightingSelectionPending = false;
   private editorGhostProp: ApartmentInteriorProp | null = null;
   private editorGhostValid = false;
   private editorGhostSignature = '';
@@ -852,7 +884,7 @@ export class ThreeWorldRenderer {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.scene.background = new THREE.Color('#11100e');
     this.scene.fog = new THREE.FogExp2('#11100e', 0.009);
-    this.scene.add(this.structureRoot, this.propRoot, this.editorSelectionRoot, this.editorGhostRoot);
+    this.scene.add(this.structureRoot, this.propRoot, this.lightSpillRoot, this.editorSelectionRoot, this.editorGhostRoot);
 
     const hemisphere = new THREE.HemisphereLight(BUNDANG_INTERIOR_LIGHTING.sky, BUNDANG_INTERIOR_LIGHTING.ground, BUNDANG_INTERIOR_LIGHTING.hemisphereIntensity);
     const sun = new THREE.DirectionalLight(BUNDANG_INTERIOR_LIGHTING.sun, BUNDANG_INTERIOR_LIGHTING.sunIntensity);
@@ -1401,7 +1433,8 @@ export class ThreeWorldRenderer {
       const id = String(object.userData.editorPropId || '');
       if (!id || (allowedIds && !allowedIds.has(id))) return [];
       // 디자인 월은 긴 투영 사각형 전체를 보조 히트박스로 쓰지 않고 실제 얇은 메시 교차만 허용한다.
-      if (bundangPreciseEditorPickOnly(this.renderedProps.get(id))) return [];
+      const prop = this.renderedProps.get(id);
+      if (bundangPreciseEditorPickOnly(prop) || isFixedLightingProp(prop)) return [];
       object.updateWorldMatrix(true, true);
       const bounds = new THREE.Box3().setFromObject(object);
       if (bounds.isEmpty()) return [];
@@ -1503,6 +1536,7 @@ export class ThreeWorldRenderer {
     this.clearEditorGhost();
     disposeTree(this.structureRoot);
     disposeTree(this.propRoot);
+    disposeTree(this.lightSpillRoot);
     this.textureCache.forEach((texture) => texture.dispose());
     this.textureCache.clear();
     this.woodFloorTexture.dispose();
@@ -2077,6 +2111,8 @@ export class ThreeWorldRenderer {
   private rebuildProps(): void {
     this.canvas.dataset.infinityDoorA042FaceCount = '0';
     disposeTree(this.propRoot);
+    disposeTree(this.lightSpillRoot);
+    this.canvas.dataset.downlightSpillCount = '0';
     this.ceilingMaskRevision++;
     disposeTree(this.editorSelectionRoot);
     this.finishOccluders = [];
@@ -2155,6 +2191,16 @@ export class ThreeWorldRenderer {
     this.canvas.dataset.interiorPlacementIssueCount = String(placementIssues.length);
     this.canvas.dataset.interiorPlacementStatus = placementIssues.length ? 'warning' : 'verified';
     this.canvas.dataset.interiorPlacementIssues = placementIssues.join('|');
+    const cellSize = Math.max(.01, finite(geometry.cellSizeMeters, .5));
+    const emitters = props.flatMap((p): THREE.Vector3[] => {
+      if (p.assetId !== 'ceiling-smart-downlight' || !Array.isArray(p.positionMeters)) return [];
+      const size = dimensions(p, this.assets.get(p.assetId));
+      const elevation = finite(p.mountHeightMeters, finite(geometry.clearHeightMeters, 2.3) - size[2]);
+      return [this.localPoint(object, [p.positionMeters[0], p.positionMeters[1]], elevation / cellSize)];
+    });
+    const spill = createDownlightSpill(emitters, cellSize, this.cameraOffset);
+    if (spill) this.lightSpillRoot.add(spill);
+    this.canvas.dataset.downlightSpillCount = String(emitters.length);
     for (const prop of props) void this.addProp(object, prop, propLoadToken);
   }
 
@@ -2224,7 +2270,16 @@ export class ThreeWorldRenderer {
     if (group.userData.ceilingActorOccluder) this.ceilingMaskRevision++;
     this.registerFinishOccluders(object, prop, group);
     this.applyEditorGhostHiddenState();
-    this.refreshEditorSelection();
+    if (!isFixedLightingProp(prop)) this.refreshEditorSelection();
+    else if (this.editorSelectedPropId && !this.fixedLightingSelectionPending) {
+      // These procedural fixtures arrive together. Do not recreate the whole
+      // selected circuit outline once for every individual downlight.
+      this.fixedLightingSelectionPending = true;
+      queueMicrotask(() => {
+        this.fixedLightingSelectionPending = false;
+        if (this.editorSelectedPropId) this.refreshEditorSelection();
+      });
+    }
   }
 
   private applyInfinityDoorWallFinish(object: WorldObject, prop: ApartmentInteriorProp, group: THREE.Group): void {
@@ -2329,6 +2384,25 @@ export class ThreeWorldRenderer {
     if (selectedObjects.length > 1) {
       const selectedProp = this.renderedProps.get(this.editorSelectedPropId);
       this.canvas.dataset.selectedEditorGroupId = String(selectedProp?.sourceOptionId || 'option-prop-group');
+    }
+    if (selectedObjects.length > 1 && selectedObjects.every(object =>
+      isFixedLightingProp(this.renderedProps.get(String(object.userData.editorPropId))))) {
+      const vertices: number[] = [];
+      for (const object of selectedObjects) {
+        const box = new THREE.Box3().setFromObject(object).expandByScalar(.015);
+        const append = (mask: number) => vertices.push(
+          mask & 4 ? box.max.x : box.min.x, mask & 2 ? box.max.y : box.min.y, mask & 1 ? box.max.z : box.min.z,
+        );
+        for (let corner = 0; corner < 8; corner++) {
+          for (const edge of [1, 2, 4]) if (!(corner & edge)) { append(corner); append(corner | edge); }
+        }
+      }
+      const geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+      const outline = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color: '#ffe58a' }));
+      outline.name = 'rpg-selected-lighting-group-mask';
+      outline.renderOrder = 9;
+      this.editorSelectionRoot.add(outline);
+      return;
     }
     for (const selected of selectedObjects) {
       const mask = selected.clone(true);
@@ -2438,14 +2512,16 @@ export class ThreeWorldRenderer {
       sourceParts = premiumShoeCabinetParts(gap, size[2]);
     }
     for (const part of sourceParts) {
+      const role = String(part.materialRole || 'primary');
       const width = size[0] * finite(part.scale?.[0], 1) / cellSize;
       const depth = size[1] * finite(part.scale?.[1], 1) / cellSize;
       const height = size[2] * finite(part.scale?.[2], 1) / cellSize;
       const shape = String(part.shape || 'box');
+      const minHeight = role.startsWith('ceiling-light-') ? .002 : .02;
       let geometry: THREE.BufferGeometry;
       if (shape === 'vertical-cylinder') {
         const radius = Math.max(0.02, Math.min(width, depth) / 2);
-        geometry = new THREE.CylinderGeometry(radius, radius, Math.max(0.02, height), 18);
+        geometry = new THREE.CylinderGeometry(radius, radius, Math.max(minHeight, height), 18);
       } else if (shape === 'cylinder') {
         const radius = Math.max(0.02, Math.min(width, height) / 2);
         geometry = new THREE.CylinderGeometry(radius, radius, Math.max(0.02, depth), 18);
@@ -2458,18 +2534,39 @@ export class ThreeWorldRenderer {
         geometry.rotateX(Math.PI / 2);
       } else if (shape === 'rounded-l-shelf') {
         geometry = this.roundedShelf(width, depth, height);
+      } else if (shape === 'ceiling-cove-glow') {
+        const glow = new THREE.PlaneGeometry(width, depth, 12, 6);
+        glow.rotateX(-Math.PI / 2);
+        const colors: number[] = [];
+        const edge = new THREE.Color('#c39567'), core = new THREE.Color('#ffe8be'), sample = new THREE.Color();
+        const positions = glow.getAttribute('position');
+        for (let i = 0; i < positions.count; i++) {
+          const u = Math.abs(2 * positions.getX(i) / width), v = Math.abs(2 * positions.getZ(i) / depth);
+          sample.copy(edge).lerp(core, (1 - v ** 1.8) * (1 - .62 * u ** 8));
+          colors.push(sample.r, sample.g, sample.b);
+        }
+        glow.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+        geometry = glow;
       } else {
-        geometry = new THREE.BoxGeometry(Math.max(0.02, width), Math.max(roomFinish ? 0.002 : 0.02, height), Math.max(0.02, depth));
+        geometry = new THREE.BoxGeometry(Math.max(0.02, width), Math.max(roomFinish ? .002 : minHeight, height), Math.max(0.02, depth));
       }
       const finalGeometry = prop.mirrored ? this.reflectedGeometry(geometry) : geometry;
       if (prop.mirrored) geometry.dispose();
-      const role = String(part.materialRole || 'primary');
       const infinityBody = prop.assetId === 'interior-infinity-door-panel' && role === 'primary';
       const kitchenStone = isBundangKitchenStonePart(prop, role);
       const isToiletSeat = (prop.assetId === 'toilet-floor-mounted' || prop.assetId === 'toilet-integrated-bidet')
         && role === 'secondary' && shape === 'ellipsoid';
       const material = kitchenStone
         ? createBundangKitchenStoneMaterial(this.kitchenStoneTextures, 1, cellSize)
+        : role === 'ceiling-light-trim'
+        ? this.material('#e9e6dc', { roughness: .45, metalness: .33 })
+        : role === 'ceiling-light-recess'
+        ? this.material('#817565', { roughness: .56, metalness: .22 })
+        : role === 'ceiling-light-panel' || role === 'ceiling-light-spot'
+        ? new THREE.MeshStandardMaterial({ color: '#fff7e0', emissive: '#ffe0aa',
+          emissiveIntensity: role === 'ceiling-light-spot' ? .65 : .38, roughness: .48 })
+        : role === 'ceiling-light-cove'
+        ? new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, toneMapped: false })
         : role === 'desk-worktop' || role === 'dresser-worktop'
         ? this.material('#fafbf7', { roughness: .58 })
         : role === 'desk-back'

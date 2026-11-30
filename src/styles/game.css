@@ -2113,21 +2113,27 @@ input:focus-visible {
   border: 0;
   color: #e6cf98;
   background: rgba(225, 185, 99, .08);
-  font-size: 15px;
+  font-size: 14px;
   cursor: pointer;
 }
 
 .system-ac-stepper button:disabled { color: #43504e; cursor: default; }
 .system-ac-stepper output { display: grid; place-items: center; border-inline: 1px solid rgba(225, 185, 99, .14); color: #f0d18b; font: 800 9px ui-monospace, monospace; }
 
-.system-ac-models { grid-column: 1 / -1; color: #c3d5d0; font-size: 11px; line-height: 1.5; }
-.system-ac-models summary { padding: 7px 9px; border: 1px solid rgba(122, 182, 171, .24); border-radius: 4px; color: #a9d6ca; cursor: pointer; }
+.option-card:has(> .option-component-choice) { padding-right: 8px; cursor: default; }
+.option-component-choice { grid-column: 1 / -1; display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: inherit; padding-right: 27px; position: relative; cursor: pointer; }
+.option-component-choice input:focus-visible + .check-ui,
+.option-components summary:focus-visible { outline: 2px solid #a9d6ca; outline-offset: 2px; }
+.option-components { grid-column: 1 / -1; color: #c3d5d0; font-size: 10px; line-height: 1.5; }
+.option-components summary { padding: 7px 9px; border: 1px solid rgba(122, 182, 171, .24); border-radius: 4px; color: #a9d6ca; cursor: pointer; }
+.option-components ul { margin: 7px 0 2px; padding-inline-start: 1.7em; }
+.option-components li { margin-block: 3px; }
 .system-ac-models p { margin: 8px 2px 4px; color: #a5bcb5; }
 .system-ac-brand { margin: 8px 0; padding: 9px; border: 1px solid rgba(122, 182, 171, .17); border-radius: 5px; background: rgba(0, 0, 0, .18); }
 .system-ac-brand > b { color: #e9d19b; }
 .system-ac-brand figure { margin: 8px 0; }
 .system-ac-brand figure img { display: block; width: 100%; max-height: 140px; object-fit: cover; border-radius: 4px; background: #e5e8e6; }
-.system-ac-brand figcaption { margin-top: 3px; color: #a5bcb5; font-size: 10px; }
+.system-ac-brand figcaption { margin-top: 3px; color: #a5bcb5; font-size: 9px; }
 .system-ac-brand dl { margin: 7px 0 0; }
 .system-ac-brand dl div { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
 .system-ac-brand dt { flex: none; color: #a5bcb5; }
@@ -2511,7 +2517,8 @@ input:focus-visible {
   .minus-option-discounts span { white-space: normal; }
   .system-ac-card { grid-template-rows: minmax(65px, auto) 44px; }
   .system-ac-stepper { height: 44px; grid-template-columns: 44px minmax(70px, 1fr) 44px; }
-  .system-ac-stepper output { font-size: 11px; }
+  .system-ac-stepper output { font-size: 10px; }
+  .option-components summary { min-height: 44px; align-content: center; }
   .furniture-search { min-height: 44px; font-size: 16px; }
   .game-stage { min-height: 600px; height: clamp(600px, 80svh, 760px); }
   .showcase-layout { display: flex; flex-direction: column; }

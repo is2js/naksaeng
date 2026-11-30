@@ -54,6 +54,70 @@ const expectedFullDoorRooms: Record<string, string[]> = {
   '59A': ['bedroom-1', 'bedroom-2', 'bedroom-3'],
 };
 
+describe('평형별 전시관 조명 시안', () => {
+  it('기본/스마트 전환·해제와 공용 복도, 주방, 거실 짝등, 창가 및 욕실 배치를 실제 평면에서 확인한다', async () => {
+    const units = await apartmentsByUnit();
+    const apartment = units.get('55B')!;
+    applyBundangMeasuredGeometry(apartment);
+    const geometry = apartment.geometry!, option = 'smart-lighting-package';
+    const legacy = { id: 'inspection-55B-smart-downlight-1', assetId: 'ceiling-smart-downlight' };
+    const lightSet = (ids: string[]) => refineBundangOptionProps(geometry, '55B', ids, ids.includes(option) ? [legacy] : [])
+      .filter(p => ['ceiling-light', 'lighting-switch'].includes(String(p.installationRole)));
+    const basic = lightSet([]), smart = lightSet([option]);
+    expect(basic.filter(p => p.assetId === 'ceiling-flush-panel').map(p => p.roomZoneId)).toEqual(['bedroom-1', 'bedroom-2', 'living']);
+    expect(basic.filter(p => p.assetId === 'ceiling-smart-downlight')).toHaveLength(8);
+    expect(basic.every(p => p.baseProvided && !p.sourceOptionId)).toBe(true);
+    expect(smart.filter(p => p.assetId === 'ceiling-flush-panel')).toHaveLength(2);
+    expect(smart.filter(p => p.id?.includes('-pair-'))).toHaveLength(8);
+    expect(smart.filter(p => p.roomZoneId?.startsWith('bathroom-'))).toHaveLength(2);
+    expect(smart.filter(p => p.installationRole === 'lighting-switch')).toHaveLength(3);
+    expect(smart.every(p => p.sourceOptionId === option)).toBe(true);
+    expect([...basic, ...smart].every(p => p.measurementObstacle === false && p.collisionMode === 'visual-only'
+      && (p.installationRole !== 'ceiling-light' || p.mountHeightMeters! > 2.2))).toBe(true);
+    const window = geometry.openings!.find(o => o.id === 'outer-west-living-window')!;
+    const [a, b] = [window.a, window.b] as [number[], number[]];
+    const cove = smart.find(p => p.assetId === 'ceiling-curtain-cove')!;
+    expect(cove.positionMeters![0]).toBeCloseTo(a[0] + .21);
+    expect(cove.positionMeters![1]).toBeCloseTo((a[1] + b[1]) / 2);
+    expect((cove.dimensionsMeters as number[])[0]).toBeCloseTo(Math.abs(b[1] - a[1]) - .08);
+    expect(Math.abs(cove.yawDeg!)).toBe(90);
+    expect(lightSet([])).toEqual(basic);
+  });
+
+  it.each(['51A', '55A', '55B', '59A'])('%s는 자기 평면의 거실 창·침실을 사용하며 해제하면 기본 조명으로 돌아온다', async id => {
+    const apt = (await apartmentsByUnit()).get(id)!;
+    applyBundangMeasuredGeometry(apt);
+    const geometry = apt.geometry!, option = 'smart-lighting-package';
+    const legacySpots = { id: 'old-generic-spots', assetId: 'ceiling-smart-downlight' };
+    const legacySwitch = { id: 'old-bedroom-switch', assetId: 'bedroom-smart-display-switch', roomZoneId: 'bedroom-2' };
+    const render = (on: boolean) => refineBundangOptionProps(geometry, id, on ? [option] : [], on ? [legacySpots, legacySwitch] : []);
+    const base = render(false), smart = render(true);
+    const beds = id === '59A' ? ['bedroom-1', 'bedroom-2', 'bedroom-3'] : ['bedroom-1', 'bedroom-2'];
+    expect(base.filter(p => p.assetId === 'ceiling-flush-panel').map(p => p.roomZoneId)).toEqual([...beds, 'living']);
+    expect(base.filter(p => p.assetId === 'ceiling-smart-downlight')).toHaveLength(8);
+    expect(base.some(p => p.assetId === 'ceiling-curtain-cove')).toBe(false);
+    expect(smart).not.toContainEqual(legacySpots);
+    expect(smart).not.toContainEqual(legacySwitch);
+    expect(smart.filter(p => p.assetId === 'ceiling-flush-panel').map(p => p.roomZoneId)).toEqual(beds);
+    expect(smart.filter(p => p.installationRole === 'lighting-switch').map(p => p.roomZoneId).sort()).toEqual(['living', ...beds].sort());
+    const spots = smart.filter(p => p.assetId === 'ceiling-smart-downlight');
+    expect(spots).toHaveLength(26);
+    expect(spots.filter(p => p.roomZoneId === 'living')).toHaveLength(14);
+    expect(spots.every(p => p.sourceOptionId === option && p.mountHeightMeters! > 2.2
+      && p.collisionMode === 'visual-only' && !p.measurementObstacle)).toBe(true);
+    const win = geometry.openings!.find(o => o.id === (id === '55B' ? 'outer-west-living-window' : 'outer-south-living-window'))!;
+    const [a, b] = [win.a, win.b] as [number[], number[]];
+    const cove = smart.find(p => p.assetId === 'ceiling-curtain-cove')!;
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    expect((cove.dimensionsMeters as number[])[0]).toBeCloseTo(Math.hypot(dx, dy) - .08);
+    expect(cove.yawDeg).toBeCloseTo(Math.atan2(dy, dx) * 180 / Math.PI);
+    expect(cove.positionMeters![0]).toBeCloseTo((a[0] + b[0]) / 2 + (id === '55B' ? .21 : 0));
+    expect(cove.positionMeters![1]).toBeCloseTo((a[1] + b[1]) / 2 - (id === '55B' ? 0 : .21));
+    expect(render(false)).toEqual(base);
+    expect(refineBundangOptionProps({ ...geometry, bundangGeometryRevision: '' }, id, [option], [legacySpots])).toContainEqual(legacySpots);
+  });
+});
+
 function optionProps(
   geometry: ApartmentGeometry,
   unitType: string,

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }]) {
-  test(`55B 시스템에어컨 모델 정보는 선택을 변경하지 않는다 (${viewport.width}px)`, async ({ page }) => {
+  test(`55B 에어컨·조명 구성 목록을 펼쳐도 옵션 선택은 바뀌지 않는다 (${viewport.width}px)`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await page.addInitScript(() => {
       sessionStorage.setItem('bunfirvil:household-verification:v1', JSON.stringify({
@@ -38,5 +38,29 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
     await expect(general).toContainText('RNQ0520C2WP');
     await expect(page.locator('#option-total')).toHaveText(generalTotal);
     expect(await general.locator('figure img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+
+    await page.locator('#option-categories button', { hasText: '조명특화' }).click();
+    const lighting = page.locator('[data-option-card-id="smart-lighting-package"]');
+    const disclosure = lighting.locator('summary');
+    const before = await page.locator('#option-total').innerText();
+    await disclosure.focus();
+    await page.keyboard.press('Enter');
+    await expect(lighting.locator('details')).toHaveAttribute('open', '');
+    await expect(lighting.locator('li')).toHaveCount(7);
+    await expect(lighting).toContainText('거실 커튼박스 간접조명');
+    await expect(lighting.getByRole('checkbox')).not.toBeChecked();
+    const view = page.locator('canvas[data-downlight-spill-count]');
+    await expect(view).toHaveAttribute('data-downlight-spill-count', '8');
+    await expect(page.locator('#option-total')).toHaveText(before);
+    await disclosure.click();
+    await expect(lighting.locator('details')).not.toHaveAttribute('open', '');
+    await lighting.locator('label').click();
+    await expect(lighting.getByRole('checkbox')).toBeChecked();
+    await expect(view).toHaveAttribute('data-downlight-spill-count', '26');
+    await disclosure.click();
+    await expect(lighting.getByRole('checkbox')).toBeChecked();
+    expect(await lighting.locator('details').evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+    await lighting.locator('label').click();
+    await expect(view).toHaveAttribute('data-downlight-spill-count', '8');
   });
 }

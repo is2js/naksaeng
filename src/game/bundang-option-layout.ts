@@ -1,6 +1,7 @@
 import type { ApartmentGeometry, ApartmentInteriorProp, BOptionEntry, WorldObject } from './types';
 import { BUNDANG_MINUS_OPTION_ID } from './minus-option';
 import { BUNDANG_55B_GEOMETRY_REVISION } from './bundang-55b-geometry';
+import { previewBundangCeilingLighting } from './bundang-ceiling-lighting';
 import { apartmentSolidBlockVisualFootprint } from './apartment-transform';
 import { planVariantDefinition, type ApartmentPlanVariant } from './plan-variant-definitions';
 import { bundangEntrySlidingPartitionProps, ENTRY_PARTITION_ID } from './bundang-entry-partition';
@@ -72,7 +73,7 @@ const BEDROOM_THREE_PET_CLOSET_OPTION_ID = 'bedroom-3-built-in-closet-pet';
 const BEDROOM_THREE_DESK_CLOSET_OPTION_ID = 'bedroom-3-closet-desk-set';
 const DRESS_ROOM_POWDER_STORAGE_OPTION_ID = 'dress-room-powder-storage';
 const BATHROOM_COMBINATION_VENTILATOR_OPTION_ID = 'bathroom-combination-ventilator';
-const SMART_LIGHTING_OPTION_ID = 'smart-lighting-package';
+export const SMART_LIGHTING_OPTION_ID = 'smart-lighting-package';
 const AIR_PLANNER_OPTION_ID = 'air-planner-ceiling-vent';
 const AIR_PLANNER_RENDER_DIMENSIONS_METERS: [number, number, number] = [.36, .29, .14];
 const CLOSET_BREEZE_OPTION_ID = 'closet-breeze-dehumidifier';
@@ -1405,6 +1406,59 @@ export function bundang55BEntryOptionProps(
   return result;
 }
 
+type CeilingRect = [number, number, number, number];
+
+function ceilingRect(prop: ApartmentInteriorProp, center = prop.positionMeters): CeilingRect | null {
+  const size = prop.renderDimensionsMeters ?? prop.dimensionsMeters;
+  const w = Number(Array.isArray(size) ? size[0] : size?.width);
+  const d = Number(Array.isArray(size) ? size[1] : size?.depth);
+  if (!center || !(w > 0 && d > 0)) return null;
+  const angle = (prop.yawDeg || 0) * Math.PI / 180;
+  const c = Math.abs(Math.cos(angle)), s = Math.abs(Math.sin(angle));
+  const x = (w * c + d * s) / 2, y = (w * s + d * c) / 2;
+  return [center[0] - x, center[1] - y, center[0] + x, center[1] + y];
+}
+
+// Only the three generic room-center recipes yield to the fixed lighting plan.
+// A different anchor or an already adjusted (e.g. display-unit) position wins.
+function clearRoomCenterAppliances(
+  geometry: ApartmentGeometry, props: ApartmentInteriorProp[], lights: ApartmentInteriorProp[],
+): ApartmentInteriorProp[] {
+  const fixed = lights.filter(p => p.installationRole === 'ceiling-light').map(p => ceilingRect(p))
+    .filter((r): r is CeilingRect => !!r);
+  const overlaps = (a: CeilingRect, b: CeilingRect) =>
+    a[0] < b[2] + .03 && a[2] > b[0] - .03 && a[1] < b[3] + .03 && a[3] > b[1] - .03;
+  const appliances = props.map(p => p.installationRole === 'ceiling-appliance' ? ceilingRect(p) : null);
+  const solids = (geometry.solidBlocks || []).filter(block =>
+    Number(block.heightMeters ?? geometry.clearHeightMeters ?? 2.3) >= Number(geometry.clearHeightMeters ?? 2.3) - .25)
+    .map(block => metricBounds(block.boundsMeters)).filter((b): b is CeilingRect => !!b);
+  return props.map((prop, index) => {
+    const { assetId, anchorId, roomZoneId: room, positionMeters: xy } = prop;
+    const initial = appliances[index];
+    if (!room || !xy || !initial || !fixed.some(r => overlaps(initial, r))) return prop;
+    if (!(assetId === 'ceiling-cassette-air-conditioner' && anchorId === `options.systemAirConditioner.${room}`)
+      && !(assetId === AIR_PLANNER_OPTION_ID && anchorId === `bunfirvil.options.airPlannerRoom.${room}`)
+      && !(assetId === 'bunfirvil-bathroom-combination-ventilator-rounded' && anchorId === `options.bathroomVentilator.${room}`))
+      return prop;
+    const bounds = roomBounds(geometry, room);
+    if (!bounds) return prop;
+    const [cx, cy] = boundsCenter(bounds);
+    if (Math.hypot(cx - xy[0], cy - xy[1]) > .001) return prop;
+    const dirs = [[0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [-1, 1], [1, -1], [-1, -1]];
+    for (const step of [.15, .30, .45, .60, .75, .90]) for (const [dx, dy] of dirs) {
+      const distance = step / Math.hypot(dx, dy);
+      const at: Point = [xy[0] + dx * distance, xy[1] + dy * distance];
+      const r = ceilingRect(prop, at)!;
+      if (r[0] < bounds[0] + .04 || r[1] < bounds[1] + .04 || r[2] > bounds[2] - .04 || r[3] > bounds[3] - .04
+        || fixed.some(f => overlaps(r, f)) || solids.some(b => overlaps(r, b))
+        || appliances.some((a, i) => i !== index && a && overlaps(r, a))) continue;
+      appliances[index] = r;
+      return { ...prop, positionMeters: at };
+    }
+    return prop;
+  });
+}
+
 export function refineBundangOptionProps(
   geometry: ApartmentGeometry,
   unitTypeId: string,
@@ -1419,12 +1473,17 @@ export function refineBundangOptionProps(
   const entryDoorProps = geometry.bundangGeometryRevision === BUNDANG_55B_GEOMETRY_REVISION
     ? [] : bundangEntrySlidingPartitionProps(geometry, unitType, selected, planVariant);
   const suppressMinusOptionPackage = hasBundangMinusOptionPackage(selected);
+  const smart = selected.has(SMART_LIGHTING_OPTION_ID);
+  const lights = previewBundangCeilingLighting(geometry, unitType, smart);
+  const switchRooms = new Set(lights?.filter(p => p.installationRole === 'lighting-switch').map(p => p.roomZoneId));
   const legacyIslandBase = baseProps.find(isLegacyIslandBaseProp);
   const airPlannerRoomUnits = selected.has(AIR_PLANNER_OPTION_ID)
     ? airPlannerRoomUnitProps(geometry, unitType, planVariant)
     : [];
   const props = baseProps
     .filter((prop) => !isLegacyEntryLivingOptionProp(prop)
+      && !(lights && (prop.assetId === 'ceiling-smart-downlight' ||
+        (prop.assetId === 'bedroom-smart-display-switch' && switchRooms.has(prop.roomZoneId))))
       && !((entryDoorProps.length || suppressMinusOptionPackage) && prop.assetId === ENTRY_PARTITION_ID)
       && !(geometry.bundangGeometryRevision === BUNDANG_55B_GEOMETRY_REVISION
         && ['entryPartition', 'options.entryShoeCabinet', 'options.entryPantrySystemShelf'].includes(String(prop.anchorId || '')))
@@ -1463,10 +1522,11 @@ export function refineBundangOptionProps(
   } else if (selected.has(BEDROOM_THREE_PET_CLOSET_OPTION_ID)) {
     props.push(...secondaryBedroomStorageProps(geometry, unitType, 'bedroom-3', BEDROOM_THREE_PET_CLOSET_OPTION_ID, false, planVariant));
   }
+  if (lights) props.push(...lights);
   if (airPlannerRoomUnits.length) props.push(...airPlannerRoomUnits);
   props.push(...kitchenCooktopAndHoodProps(geometry, unitType, selected, planVariant, suppressMinusOptionPackage));
   props.push(...islandApplianceBayProps(geometry, unitType, selected, legacyIslandBase));
-  return props;
+  return lights?.length ? clearRoomCenterAppliances(geometry, props, lights) : props;
 }
 
 export function replacedBundangOpeningIds(unitTypeId: string, selectedIds: Iterable<string>): Set<string> {

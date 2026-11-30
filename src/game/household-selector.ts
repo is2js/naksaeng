@@ -311,8 +311,14 @@ export function waitForHouseholdSelection(
       buildingMap?.select(id);
     };
 
-    const releaseBuildingMap = (): void => {
+    const cancelMapRelease = (): void => {
+      if (releaseTimer === undefined) return;
       window.clearTimeout(releaseTimer);
+      releaseTimer = undefined;
+    };
+
+    const releaseBuildingMap = (): void => {
+      cancelMapRelease();
       initialMapLoad?.controller.abort();
       initialMapLoad = undefined;
       buildingMapEvents?.abort();
@@ -327,7 +333,7 @@ export function waitForHouseholdSelection(
 
     const startBuildingMap = (): void => {
       if (!mapHost?.isConnected || !mapStage) return;
-      window.clearTimeout(releaseTimer);
+      cancelMapRelease();
       if (buildingMapEvents) {
         if (!mapStage.hidden) return;
         mapStage.hidden = false;
@@ -571,7 +577,7 @@ export function waitForHouseholdSelection(
       mapCandidateId = buildingId;
       if (mapStage && buildingMap?.park()) {
         mapStage.hidden = true;
-        window.clearTimeout(releaseTimer);
+        cancelMapRelease();
         // A quick back need not rebuild the entire site. Don't retain a GPU
         // context indefinitely on the unit/nickname steps (especially phones).
         releaseTimer = window.setTimeout(releaseBuildingMap, 90_000);

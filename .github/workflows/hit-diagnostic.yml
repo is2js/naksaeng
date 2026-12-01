@@ -41,3 +41,48 @@ jobs:
             }
           } catch { console.log('connection or parse failure'); }
           NODE
+  refresh-tested-artifact:
+    needs: diagnose
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: d72d040d45c30fa4485179926b4e15abbdd3f7d0
+          persist-credentials: false
+      - name: Ensure the tested revision remains current
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api repos/$GITHUB_REPOSITORY/git/ref/heads/main --jq .object.sha)" = d72d040d45c30fa4485179926b4e15abbdd3f7d0
+      - uses: actions/download-artifact@v4
+        with:
+          name: github-pages
+          path: tested-artifact
+          run-id: 46573245454
+          github-token: ${{ github.token }}
+      - name: Refresh only the public counter snapshot
+        env:
+          GOATCOUNTER_SITE: ${{ vars.GOATCOUNTER_SITE }}
+          GOATCOUNTER_STATS_TOKEN: ${{ secrets.GOATCOUNTER_STATS_TOKEN }}
+        run: |
+          mkdir dist
+          tar -xf tested-artifact/artifact.tar -C dist
+          node scripts/playground-hit-snapshot.mjs
+          node --input-type=module -e 'import {readFile} from "node:fs/promises"; const x=JSON.parse(await readFile("dist/bunfirvil/hit-counter.json","utf8")); if(x.site!==process.env.GOATCOUNTER_SITE || !Number.isSafeInteger(x.total) || x.total<0) process.exit(1);'
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist
+      - name: Recheck production revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api repos/$GITHUB_REPOSITORY/git/ref/heads/main --jq .object.sha)" = d72d040d45c30fa4485179926b4e15abbdd3f7d0
+      - uses: actions/deploy-pages@v4
+        id: deployment

@@ -12,12 +12,6 @@ permissions:
 jobs:
   refresh:
     runs-on: ubuntu-24.04
-    concurrency:
-      group: pages-publish
-      cancel-in-progress: false
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -53,6 +47,16 @@ jobs:
       - uses: actions/upload-pages-artifact@v4
         with:
           path: dist
+  deploy:
+    needs: refresh
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: pages-publish
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: Recheck production revision before publishing
         env:
           GH_TOKEN: ${{ github.token }}

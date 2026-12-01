@@ -1,0 +1,61 @@
+name: Refresh HIT on verified Pages artifact
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/hit-refresh.yml]
+permissions:
+  contents: read
+  actions: read
+  pages: write
+  id-token: write
+jobs:
+  refresh:
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: pages-publish
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Confirm the deployed code matches the fully tested artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api repos/$GITHUB_REPOSITORY/git/ref/heads/main --jq .object.sha)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor d72d040d45c30fa4485179926b4e15abbdd3f7d0 "$GITHUB_SHA"
+          git diff --quiet d72d040d45c30fa4485179926b4e15abbdd3f7d0 "$GITHUB_SHA" -- . ':(exclude).github/workflows/hit-refresh.yml'
+      - uses: actions/download-artifact@v4
+        with:
+          name: github-pages
+          path: tested-artifact
+          run-id: 46573245454
+          github-token: ${{ github.token }}
+      - name: Refresh the HIT snapshot without exposing private stats
+        env:
+          GOATCOUNTER_SITE: ${{ vars.GOATCOUNTER_SITE }}
+          GOATCOUNTER_STATS_TOKEN: ${{ secrets.GOATCOUNTER_STATS_TOKEN }}
+        run: |
+          mkdir dist
+          tar -xf tested-artifact/artifact.tar -C dist
+          for attempt in 1 2 3; do
+            node scripts/playground-hit-snapshot.mjs
+            if node --input-type=module -e 'import {readFile} from "node:fs/promises"; const x=JSON.parse(await readFile("dist/bunfirvil/hit-counter.json","utf8")); if(x.site!==process.env.GOATCOUNTER_SITE || !Number.isSafeInteger(x.total) || x.total<0) process.exit(1);'; then exit 0; fi
+            sleep 3
+          done
+          exit 1
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist
+      - name: Recheck production revision before publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api repos/$GITHUB_REPOSITORY/git/ref/heads/main --jq .object.sha)" = "$GITHUB_SHA"
+      - uses: actions/deploy-pages@v4
+        id: deployment

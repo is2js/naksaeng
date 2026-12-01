@@ -189,6 +189,10 @@ test('main desktop wizard stays on its map while loading, outlines a single buil
 
   await marker(page, '105').click();
   await expectFocusedBuilding(page, '105');
+  const desktopMap = (await map(page).boundingBox())!;
+  const desktopAction = (await action(page).boundingBox())!;
+  expect(Math.abs((desktopAction.x + desktopAction.width / 2) - (desktopMap.x + desktopMap.width / 2))).toBeLessThan(2);
+  expect(desktopAction.y - desktopMap.y).toBeLessThan(20);
   await expect(canvas(page)).toHaveAttribute('data-facility-areas', 'community-1 community-2 daycare-104');
   const facilityName = map(page).locator('span[data-site-facility-label]:visible').first();
   await expect(facilityName).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
@@ -485,6 +489,11 @@ test.describe('main wizard at 390px and on touch', () => {
     await marker(page, '105').tap();
     await expectFocusedBuilding(page, '105');
     await expect(action(page)).toBeInViewport();
+    const mobileMap = (await map(page).boundingBox())!;
+    const mobileAction = (await action(page).boundingBox())!;
+    const overviewButton = (await reset(page).boundingBox())!;
+    expect(Math.abs((mobileAction.x + mobileAction.width / 2) - (mobileMap.x + mobileMap.width / 2))).toBeLessThan(2);
+    expect(mobileAction.y).toBeGreaterThanOrEqual(overviewButton.y + overviewButton.height);
     await page.screenshot({ path: testInfo.outputPath('mobile-105-outline.png'), animations: 'disabled' });
     await reset(page).tap();
     await expectOverview(page);

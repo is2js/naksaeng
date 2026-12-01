@@ -1,20 +1,28 @@
 type Point = readonly [number, number];
 
-// Use the common south façade for both buildings' axes, not the misaligned
-// edges of the hand-marked plan. Dimensions below stay in north-up plan pixels.
-const d = Math.hypot(5, 4);
-export const podiumAxis: Point = [5/d, -4/d];
-const at = ([u, v]: Point): Point => [415.8 + (5*u+4*v)/d, 475.8 + (-4*u+5*v)/d];
-export const COMMUNITY_TWO_PLAN = ([
-  [0,-40.2],[0,0],[-16.65,0],[-16.65,-10.5],[-66.7,-10.5],
-  [-66.7,-80.7],[-63.6,-80.7],[-63.6,-126.1],[-58.3,-126.1],
-  [-58.3,-138.87],[-44.55,-138.87],[-44.55,-131.73],[-38.7,-131.73],
-  [-38.7,-81.3],[-41.7,-81.3],[-41.7,-50],[-32.95,-50],[-32.95,-43.9],
-  [-21.3,-43.9],[-21.3,-40.2],
-] as const).map(at);
+// The exported 109 wings 1–3 all have a -43° front in north-up plan pixels
+// (art/site-preview/layout.v1.json). Keep the existing south corner as datum:
+// the approach is fixed, the podium is registered to the tower, not vice versa.
+const angle = -43 * Math.PI / 180;
+export const podiumAxis: Point = [Math.cos(angle), Math.sin(angle)];
+const [cx, cz] = podiumAxis;
+export const podiumAt = ([u, v]: Point): Point => [415.8 + u*cx-v*cz, 475.8 + u*cz+v*cx];
+export const podiumUV = ([x, z]: Point): Point =>
+  [(x-415.8)*cx+(z-475.8)*cz, -(x-415.8)*cz+(z-475.8)*cx];
 
-// Preserve the existing 23.5 cm joint. The east wall is inset from the inner
-// edge of the sidewalk, including the narrow straight before the corner.
+// Both rear edges tuck slightly inside the 109 plinth rather than leaving a
+// strip of background lawn between structures. The long creek-side wing keeps
+// the plan's original setbacks and a clear planted verge beside the sidewalk.
+const towerJoin = -42.55;
+export const COMMUNITY_TWO_PLAN = ([
+  [0,towerJoin],[0,0],[-16.65,0],[-16.65,-12.5],[-61.8,-12.5],
+  [-61.8,-85.4],[-54.75,-85.4],[-54.75,-130],[-48.5,-130],
+  [-48.5,-141.5],[-33.8,-141.5],[-33.8,-134.5],[-29.65,-134.5],
+  [-29.65,-84],[-35.3,-84],[-35.3,-52.7],[-29.3,-52.7],[-29.3,-46],
+  [-19.7,-46],[-19.7,towerJoin],
+] as const).map(podiumAt);
+
+// One exact party wall with Community II, not a slit between two plinths.
 export const RETAIL_THREE_PLAN = ([
-  [.235/.52,-21.45/.52],[7.85/.52,-21.45/.52],[7.85/.52,0],[.235/.52,0],
-] as const).map(at);
+  [0,towerJoin],[7.85/.52,towerJoin],[7.85/.52,0],[0,0],
+] as const).map(podiumAt);

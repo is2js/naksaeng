@@ -14,9 +14,10 @@ import { refineBrochureGround } from './facility-brochure-ground';
 import { UPPER_AUX_GUARD, UPPER_DISTRICT_GRADE, UPPER_MAIN_DECK, upperAuxGrade, upperAuxRimGrade,
   upperDistrictRoadX, upperDistrictStreetRise } from './site-upper-main-layout';
 import { create109WalkGrade, lay109WalkGrade } from './site-109-walk-grade';
+import { finishSouthVerge, southVerge } from './site-109-front-verge';
 import { MISTY_GARDEN } from './site-misty-foret-layout';
 import { gradeUpperTerraces, subdivideSurfaceInPlan } from './site-upper-terraces';
-import { AUX_109, retailAt, RETAIL_WALK_LINES } from './site-109-apron-walk';
+import { AUX_109, retailAt, RETAIL_WALK_HALF_WIDTH, RETAIL_WALK_LINES } from './site-109-apron-walk';
 import { raiseUpperTerraceAmenities } from './upper-terrace-amenities';
 import { rebuild109DeckWalks } from './site-109-deck-walk';
 import { podiumAxis, RETAIL_THREE_PLAN } from './site-109-podium-layout';
@@ -442,7 +443,7 @@ function removeBakedFacilityProxy(model: Object3D, center: XZ, angleDegrees: num
   }
 }
 
-const communityTwoGlazedEdges = [2, 3, 4, 5, 6, 7, 8, 9];
+const communityTwoGlazedEdges = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 const retailGlazedEdges = [1, 2];
 const upperRetailOutline = RETAIL_THREE_PLAN.map(([x,z]) => plan(x,z));
 // Page 4, north-up site plan: one creek-side walk, outside both the red
@@ -527,7 +528,15 @@ function levelUpperPodiumFrontage(model: Object3D, outline: readonly XZ[]) {
   const pavingY = (station: number) => level + (startGrade - level) * (1 - smoothStep(station / northRun))
     + (RETAIL_ACCESS_WALK_Y - level) * accessBlend(station);
   const halfWidth = (station: number) => PODIUM_WALK_HALF_WIDTH
-    - (PODIUM_WALK_HALF_WIDTH - 1.10) * smoothStep((station - lowStart + 7.5) / 7.5);
+    - (PODIUM_WALK_HALF_WIDTH - RETAIL_WALK_HALF_WIDTH) * smoothStep((station - lowStart + 7.5) / 7.5);
+  const sections = route.map((position,i)=>({position, y:pavingY(stations[i]), halfWidth:halfWidth(stations[i])}));
+  const verge = southVerge(outline,upperRetailOutline,sections);
+  const cover=(points:readonly XZ[],margin:number)=>[
+    Math.min(...points.map(p=>p[0]))-margin,Math.min(...points.map(p=>p[1]))-margin,
+    Math.max(...points.map(p=>p[0]))+margin,Math.max(...points.map(p=>p[1]))+margin,
+  ] as const;
+  const southCover=[cover([outline[4],outline[3],plan(363,522),outline[1]],2.5),
+    cover([upperRetailOutline[1],upperRetailOutline[2],route.at(-1)!],2.4)];
   const first = route[0], last = route.at(-1)!;
   const firstAxis = unit(first,route[1]), lastAxis = unit(route[route.length-2],last);
   const podiumRoofs = [[outline, COMMUNITY_TWO_ROOF], [upperRetailOutline, UPPER_RETAIL_ROOF]] as const;
@@ -572,7 +581,9 @@ function levelUpperPodiumFrontage(model: Object3D, outline: readonly XZ[]) {
     const before = station < EPSILON ? (first[0]-v.x)*firstAxis[0]+(first[1]-v.z)*firstAxis[1] : 0;
     const beyond = station > total-EPSILON ? (v.x-last[0])*lastAxis[0]+(v.z-last[1])*lastAxis[1] : 0;
     const tie = 1 - smoothStep(Math.max(0,before,beyond) / 1.7);
-    return v.y - (capped + (pavingY(station) - .085 - capped) * lateral * tie);
+    const front=verge(...p);
+    const grade=front ? capped+(front.y-capped)*front.weight : capped;
+    return v.y - (grade + (pavingY(station) - .085 - grade) * lateral * tie);
   };
   const point = new Vector3(), inverse = new Matrix4();
   const moveVertices = (mesh: Mesh, shift: (p: Vector3) => number) => {
@@ -599,7 +610,7 @@ function levelUpperPodiumFrontage(model: Object3D, outline: readonly XZ[]) {
     if (!isMesh(node) || finishName(node) !== 'MAT_Site_Grass') return;
     // Subdivide only the local verge. The previous coarse triangles left
     // little humps inside the path even when their outer vertices were reset.
-    subdivideSurfaceInPlan(node, (x,z) => nearest(x,z).distance < 5.08, .92);
+    subdivideSurfaceInPlan(node, (x,z) => nearest(x,z).distance < 5.08 || !!verge(x,z), .92, southCover);
     moveVertices(node, point => lower(point, true));
     // The original GLB has split vertices for its broad flat-shaded hills.
     // Along this narrow graded verge, use the same continuous normal on both
@@ -611,7 +622,7 @@ function levelUpperPodiumFrontage(model: Object3D, outline: readonly XZ[]) {
     const toLocal = new Matrix3().getNormalMatrix(inverse.copy(node.matrixWorld).invert());
     for (let i = 0; i < pos.count; i++) {
       point.fromBufferAttribute(pos,i).applyMatrix4(node.matrixWorld);
-      const { x,y,z } = point, { distance } = nearest(x,z);
+      const { x,y,z } = point, distance = nearest(x,z).distance;
       if (distance > 5.3) continue;
       const step = .64;
       const dx = surface([x-step,z],y)-surface([x+step,z],y);
@@ -623,10 +634,26 @@ function levelUpperPodiumFrontage(model: Object3D, outline: readonly XZ[]) {
     nor.needsUpdate = true;
   });
   // The baked low garden patches are separate from the main grass mesh.
+  const retailBack=upperRetailOutline[1], retailFront=upperRetailOutline[2];
+  const [sideX,sideZ]=unit(retailBack,retailFront);
+  const sideLength=Math.hypot(retailBack[0]-retailFront[0],retailBack[1]-retailFront[1]);
   model.getObjectByName('SM_Courtyard_Lawns_And_Play')?.traverse(node => {
     if (!isMesh(node) || !/^MAT_Garden_(border_green|fresh)$/.test(finishName(node))) return;
-    subdivideSurfaceInPlan(node,(x,z)=>roofLimit([x,z],.72)<Infinity,.53);
-    moveVertices(node,p=>Math.max(0,p.y-roofLimit([p.x,p.z],.35)));
+    subdivideSurfaceInPlan(node,(x,z)=>roofLimit([x,z],.72)<Infinity||!!verge(x,z),.70,southCover);
+    // Two co-located v9 garden skins belonged to the old tower plinth.
+    // On the shop-side strip the actual turf/road already fills this area;
+    // draping both skins over it creates striped overlaps at the rear landing.
+    keepTriangles(node,(a,b,c)=>{
+      const x=(a.x+b.x+c.x)/3-retailBack[0],z=(a.z+b.z+c.z)/3-retailBack[1];
+      const along=x*sideX+z*sideZ, out=x*sideZ-z*sideX;
+      return along< -5.5 || along>sideLength+1.4 || out< -1.15 || out>6.2;
+    });
+    moveVertices(node,p=>{
+      const at=verge(p.x,p.z), cap=roofLimit([p.x,p.z],.35);
+      // The painted planting layer follows the same lawn, not a second hill.
+      const y=at ? Math.min(p.y,cap)+(at.y+.018-Math.min(p.y,cap))*at.weight : cap;
+      return Math.max(0,p.y-y);
+    });
   });
 
   // Remove the old arc at its own location, and remove any baked strip
@@ -672,19 +699,23 @@ function levelUpperPodiumFrontage(model: Object3D, outline: readonly XZ[]) {
       node.computeBoundingSphere();
     }
   });
-  return route.map((p, i) => ({ position: p, y: pavingY(stations[i]), halfWidth: halfWidth(stations[i]) }));
+  return sections;
 }
 
 function steppedTerrace(batch: SurfaceBatch, outline: readonly XZ[], top: number, gradeLow: number,
-  glazedEdges: readonly number[]): void {
+  glazedEdges: readonly number[], partyWall: number): void {
   const twiceArea = outline.reduce((sum, a, i) => {
     const b = outline[(i + 1) % outline.length];
     return sum + a[0] * b[1] - b[0] * a[1];
   }, 0);
   const orientation = Math.sign(twiceArea) || 1;
-  batch.prism('courtStone', 'roofLawn', outline, gradeLow, top);
+  batch.plate('roofLawn', outline, top);
   for (let i = 0; i < outline.length; i++) {
+    // Retail and community adjoin on this edge: no duplicate walls, dark
+    // coping, roof footpaths or planters down the middle of the shared plinth.
+    if (i === partyWall) continue;
     const a = outline[i], b = outline[(i + 1) % outline.length];
+    batch.wall('courtStone', a, b, gradeLow, top);
     const [dx, dz] = unit(a, b);
     const outward: XZ = [dz * orientation, -dx * orientation];
     const raisedEdgeA = add(a, outward, -0.17), raisedEdgeB = add(b, outward, -0.17);
@@ -938,7 +969,7 @@ function communityExteriors(model: Object3D): readonly PodiumWalkPoint[] {
     if (id === 'community-1') communityOneExterior(batch, model, facility.footprint.outline, roof, low);
     else {
       podiumWalk = levelUpperPodiumFrontage(model, facility.footprint.outline);
-      steppedTerrace(batch, facility.footprint.outline, roof, low, communityTwoGlazedEdges);
+      steppedTerrace(batch, facility.footprint.outline, roof, low, communityTwoGlazedEdges, 0);
       communityTwoElevator(batch, roof);
     }
     batch.attachTo(terrace);
@@ -1442,11 +1473,22 @@ function upperMainPlayDeck(batch: SurfaceBatch, model: Object3D): void {
   // cut and retaining frontage, slightly inset beneath the inland lawn.
   batch.plate('siteGrass', outline, roofY - .018);
   const lowY = (d: number, side: number) => laneHeight(d) + .045 + side * .12;
+  const [sidewalkX,sidewalkZ]=plan(359.23,223);
+  const inboard = ([x,,z]:XYZ) => sidewalkX - .29*(z-sidewalkZ) - x;
   for (let i = 1; i < arrivalStations.length; i++) {
     const a = arrivalStations[i - 1], b = arrivalStations[i];
     const cross = (s: typeof a, j: number) => mix(entryAt(frame, s.depth, s.gutter), s.p, j);
     const at = (s: typeof a, j: number) => groundPoint(cross(s, j), lowY(s.depth, j));
-    batch.quad('path', at(a, 0), at(a, 1), at(b, 1), at(b, 0));
+    const verge = (s: typeof a): number => (s.depth>25 ? 1 : Math.min(1,1.42/(s.gutter-s.edge)));
+    const turf=[at(a, verge(a)),at(a,1),at(b,1),at(b,verge(b))];
+    // Do not bridge the arterial paving with the low grass infill.
+    const trimmed=turf.flatMap((p,i)=>{
+      const q=turf[(i+1)%4], d=inboard(p), e=inboard(q), t=d/(d-e);
+      return [...(d>=0?[p]:[]),...((d>=0)!==(e>=0)
+        ? [[p[0]+t*(q[0]-p[0]),p[1]+t*(q[1]-p[1]),p[2]+t*(q[2]-p[2])] as XYZ] : [])];
+    });
+    for(let j=2;j<trimmed.length;j++) batch.tri('siteGrass',trimmed[0],trimmed[j-1],trimmed[j]);
+    batch.quad('path', at(a, 0), at(a, verge(a)), at(b, verge(b)), at(b, 0));
     batch.quad('courtStone', groundPoint(a.p, lowY(a.depth, 1) - .13), groundPoint(a.p, roofY),
       groundPoint(b.p, roofY), groundPoint(b.p, lowY(b.depth, 1) - .13));
     const normal: XZ = [unit(a.p, b.p)[1], -unit(a.p, b.p)[0]];
@@ -1499,6 +1541,8 @@ function upperMainPlayDeck(batch: SurfaceBatch, model: Object3D): void {
     1.64, () => roofY + .078);
   upperParkPavers(batch, model, [[353.4, 215.6], [354, 213.8], [352.7, 212.4], [351.9, 211.65]],
     .98, () => liftBaseY + .047);
+  upperParkPavers(batch, model, UPPER_MAIN_DECK.crestLanePx, 3.20,
+    ([,z]) => roofY+.08+.13*(1-smoothStep((z-plan(0,147)[1])/8)));
 }
 
 function mainUpperEntry(model: Object3D): void {
@@ -1541,6 +1585,7 @@ function mainUpperEntry(model: Object3D): void {
   upperParkPavers(batch, model, [[223, 50], [222, 60], [229, 69], [238, 78]], 1.60);
   upperParkPavers(batch, model, [[398, 88], [392, 100], [385, 106], [378, 113]], 1.74);
   batch.attachTo(group);
+  shareMistyPavers(model,group);
   model.add(group);
 }
 
@@ -1949,7 +1994,12 @@ function upperOpenEntry(model: Object3D): void {
   batch.plate('courtFrame',rectangular(portalAt, .04,-3.23,7.44,3.23),lintel);
   for (const side of [-1, 1]) {
     batch.prism('courtStone', 'coping', rectangular(portalAt, -.20, side * 3.19, .62, side * 3.61), throatY-.11, lintel+.03);
-    batch.wall('courtFrame', portalAt(.48, side * 3.31), portalAt(7.46, side * 3.31), throatY-.32, lintel);
+    if (side < 0) {
+      // Close the outward (east) cheek from the drive floor to the underside
+      // of the roof slab. Keep the stone outside and the dark garage reveal.
+      batch.prism('courtStone','courtStone',rectangular(portalAt,.48,-3.49,7.43,-3.31),throatY-.32,deckHeight-.37);
+      batch.wall('courtFrame',portalAt(.62,-3.30),portalAt(7.43,-3.30),throatY-.32,lintel);
+    } else batch.wall('courtFrame', portalAt(.48, 3.31), portalAt(7.46, 3.31), throatY-.32, lintel);
   }
   batch.wall('door', portalAt(7.44,-3.23), portalAt(7.44,3.23), throatY-.33, lintel);
   // The small pedestrian approach on the planted lid joins the upper park
@@ -2185,7 +2235,7 @@ function rebuildUpperRetail(model: Object3D): void {
   const batch = new SurfaceBatch();
   // Carry the one stone plinth down to the walk; a second coplanar lower
   // wall would flicker along the new extended frontage.
-  steppedTerrace(batch, upperRetailOutline, UPPER_RETAIL_ROOF, RETAIL_ACCESS_WALK_Y-.15, retailGlazedEdges);
+  steppedTerrace(batch, upperRetailOutline, UPPER_RETAIL_ROOF, RETAIL_ACCESS_WALK_Y-.15, retailGlazedEdges, 3);
   batch.attachTo(group);
   model.add(group);
 }
@@ -2461,6 +2511,8 @@ export function refineFacilityExteriors(model: Object3D): void {
   rebuildUpperRetail(model);
   upperPodiumPavers(model,podiumSections);
   rebuild109DeckWalks(model, COMMUNITY_TWO_ROOF);
+  const community=SITE_FACILITIES.find(item=>item.id==='community-2')?.footprint;
+  if(community?.surface==='terrain') finishSouthVerge(model,community.outline,upperRetailOutline,podiumWalk);
   southPromenades(model);
   daycareCourtyard(model, daycareEntry);
   deForetCafe(model);

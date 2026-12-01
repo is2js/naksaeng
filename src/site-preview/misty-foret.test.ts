@@ -8,6 +8,24 @@ import { UPPER_DISTRICT_GRADE, upperDistrictStreetRise } from './site-upper-main
 const name = 'SM_Rebuilt_Misty_Foret';
 const point = (px: number, pz: number, y: number) => new Vector3((px-490)*.52,y,(pz-540)*.52);
 
+it('clads the full east side of the parking portal without closing its vehicle opening', () => {
+  const site = new Group();
+  refineFacilityExteriors(site);
+  const entry=site.getObjectByName('SM_Rebuilt_Upper_Open_Entry')!;
+  const stone=entry.getObjectByName(`${entry.name}_courtStone`)!;
+  const face=point(405.7,414.6,0);
+  const inward=face.clone().sub(point(413.8,426.1,0)).normalize();
+  const east=new Vector3(-inward.z,0,inward.x);
+  const ray=new Raycaster(new Vector3(),east.clone().negate(),0,10);
+  for(const y of [1.2,4.8,7.15]){
+    ray.ray.origin.copy(face).addScaledVector(inward,3.2).addScaledVector(east,5.2).setY(y);
+    expect(ray.intersectObject(stone)[0]?.distance).toBeCloseTo(1.71,2);
+  }
+  ray.set(face.clone().addScaledVector(inward,-1.2).setY(2.1),inward);
+  ray.far=7;
+  expect(ray.intersectObject(stone)).toHaveLength(0);
+});
+
 it('makes the road edge a storey-high stone face and joins a flat Misty Forêt roof to the parking lid', () => {
   const scene = new Group();
   refineFacilityExteriors(scene);

@@ -1,13 +1,19 @@
-import { podiumAxis } from './site-109-podium-layout';
+import { podiumAt, podiumUV, RETAIL_THREE_PLAN } from './site-109-podium-layout';
 
-const [uX,uZ]=podiumAxis;
-export const retailAt=([u,v]: readonly [number,number]) =>
-  [415.8+u*uX-v*uZ,475.8+u*uZ+v*uX] as const;
+export const retailAt = podiumAt;
+export const RETAIL_WALK_HALF_WIDTH = 1.10; // metres, including the stone edging
 
-// The two legs are parallel to the rectangular retail walls, with one square
-// corner and space for the kerb between the paving and the façades.
-export const RETAIL_WALK_LINES = ([[-3.8,3.5],[18.8,3.5],[18.8,-36.2]] as const).map(retailAt);
+// Offset the actual two exterior walls, with the same narrow plinth reveal
+// on either side of their square corner. Preserve the gate and lift junctions.
+const [east,south] = podiumUV(RETAIL_THREE_PLAN[2]);
+const [west,north] = podiumUV(RETAIL_THREE_PLAN[0]);
+const offset = (RETAIL_WALK_HALF_WIDTH + .22) / .52;
+export const RETAIL_WALK_LINES = ([
+  [west-3.8,south+offset], [east+offset,south+offset], [east+offset,north+2.5],
+] as const).map(retailAt);
 
+export const LIFT_WALK_JUNCTION = [398.3,493.4] as const;
 export const AUX_109 = {
-  retailWalk: [[386.4,504],[393.3,498.3],[398.3,493.4],[403.5,488.7],[408.7,485],...RETAIL_WALK_LINES],
+  retailWalk: [[386.4,504],[393.3,498.3],LIFT_WALK_JUNCTION,
+    podiumAt([west-18.5,south+offset+.85]), podiumAt([west-11.5,south+offset+.38]), ...RETAIL_WALK_LINES],
 } as const;

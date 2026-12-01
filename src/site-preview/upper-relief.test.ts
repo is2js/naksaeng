@@ -2,7 +2,8 @@ import { Box3, DoubleSide, Group, Mesh, MeshBasicMaterial, PlaneGeometry, Raycas
 import { expect, it } from 'vitest';
 import { refineFacilityExteriors } from './facility-exteriors';
 import { SITE_FACILITIES } from './facility-markers';
-import { COMMUNITY_TWO_PLAN, podiumAxis, RETAIL_THREE_PLAN } from './site-109-podium-layout';
+import { COMMUNITY_TWO_PLAN, podiumAt, podiumAxis, podiumUV, RETAIL_THREE_PLAN } from './site-109-podium-layout';
+import trace from '../../art/site-preview/layout.v1.json';
 import { UPPER_DISTRICT_GRADE, UPPER_MAIN_DECK, upperDistrictRoadX, upperDistrictStreetRise } from './site-upper-main-layout';
 
 const atPlan = (px: number, pz: number, y = 12) => new Vector3((px - 490) * .52, y, (pz - 540) * .52);
@@ -36,10 +37,10 @@ it('keeps the Community II and retail façades at one exposed storey with a walk
   }
   expect(community.getObjectByName(`${community.name}_courtPaver`)?.userData.siteSurface).toBe(true);
 
-  // Both exposed south faces use the same plane on opposing sides of a
-  // narrow joint; the retail must reach the marked eastern return too.
+  // A horizontal ray reaches the south façade on both sides of the same
+  // wall-end; the previous 23.5 cm strip of open air would miss the retail.
   const heel = atPlan(415.8, 475.8, 3.3);
-  const facing = atPlan(415.8, 475.8).sub(atPlan(402.8, 486.2)).normalize();
+  const facing = new Vector3(podiumAxis[0], 0, podiumAxis[1]);
   const outside = new Vector3(-facing.z, 0, facing.x);
   const findFace = (root: typeof retail, at: number) => {
     const front = new Raycaster(heel.clone().addScaledVector(facing,at).addScaledVector(outside,2),outside.clone().negate(),0,2.2);
@@ -49,7 +50,37 @@ it('keeps the Community II and retail façades at one exposed storey with a walk
   expect(findFace(retail,.37)).toBeCloseTo(2,3);
   expect(findFace(retail,7.6)).toBeCloseTo(2,3);
   expect(findFace(retail,8.1)).toBeUndefined();
-  expect(findFace(retail,.11)).toBeUndefined();
+  expect(findFace(retail,.015)).toBeCloseTo(2,3);
+  expect(findFace(community,-.015)).toBeCloseTo(2,3);
+  // Across the inside of the joint there must not be a double wall or a roof coping.
+  for (const root of [community, retail]) {
+    const crossing = new Raycaster(atPlan(...podiumAt([-1, -15]),7.77),facing,0,1.04);
+    expect(crossing.intersectObject(root.getObjectByName(`${root.name}_coping`)!,false)).toHaveLength(0);
+  }
+});
+
+it('registers the continuous podium to the actual south side of the three 109 wings', () => {
+  const wings = trace.buildings.find(b => b.id === '109')!.wings.slice(0,3);
+  const rearV = podiumUV(RETAIL_THREE_PLAN[0])[1];
+  const site = new Group();
+  refineFacilityExteriors(site);
+  for (const [i, wing] of wings.entries()) {
+    const angle = wing.angle*Math.PI/180;
+    expect(podiumAxis[0]*Math.sin(angle)-podiumAxis[1]*Math.cos(angle)).toBeCloseTo(0,9);
+    const c = podiumUV([wing.center[0],wing.center[1]]);
+    const v = c[1] + wing.size[1]/2;
+    if (i < 2) {
+      // Slight hidden engagement only; no exterior lawn/daylight visible.
+      expect(v-rearV).toBeGreaterThan(0);
+      expect(v-rearV).toBeLessThan(.65);
+    }
+    const px = podiumAt([c[0],v]);
+    const line = new Raycaster(atPlan(...px),new Vector3(0,-1,0));
+    const group = site.getObjectByName(i === 0 ? 'SM_Rebuilt_Upper_Retail_Frontage' : 'SM_Rebuilt_Community_Terraces_community-2')!;
+    expect(line.intersectObject(group.getObjectByName(`${group.name}_roofLawn`)!,false)[0]?.point.y).toBeCloseTo(7.72,4);
+  }
+  expect(COMMUNITY_TWO_PLAN[0]).toEqual(RETAIL_THREE_PLAN[0]);
+  expect(COMMUNITY_TWO_PLAN[1]).toEqual(RETAIL_THREE_PLAN[3]);
 });
 
 it('keeps the retail rectangle and stepped community on the same perpendicular axes without roofing the sidewalk', () => {
@@ -91,7 +122,7 @@ it('keeps the retail rectangle and stepped community on the same perpendicular a
   for (let i = 0; i < paving.count; i++) {
     const x = paving.getX(i)-base.x, z = paving.getZ(i)-base.z;
     const along = x*ux+z*uz, outward = -x*uz+z*ux;
-    expect(along > .19 && along < 7.89 && outward > -21.49 && outward < .04).toBe(false);
+    expect(along > 0 && along < 7.85 && outward > podiumUV(RETAIL_THREE_PLAN[0])[1]*.52 && outward < 0).toBe(false);
   }
 });
 
@@ -175,4 +206,44 @@ it('grades the public asphalt and paint together from the auxiliary entrance to 
   expect(top(asphalt[3]!)).toBeCloseTo(UPPER_DISTRICT_GRADE.lowerRoadY, 4);
   for (let i = 0; i < positions.length; i++) expect(top(paint[i]!) - top(asphalt[i]!)).toBeCloseTo(.02, 4);
   expect(top(asphalt[1]!) - top(verge[1]!)).toBeGreaterThan(.15);
+});
+
+it('keeps a planted lower landing and extends the upper lane to the arterial-side retaining end', () => {
+  const site = new Group();
+  refineFacilityExteriors(site);
+  const main = site.getObjectByName('SM_Rebuilt_Upper_Main_Entry')!;
+  const finish = (name: string) => main.getObjectByName(`${main.name}_${name}`)!;
+  const ray = new Raycaster(atPlan(357,223),new Vector3(0,-1,0));
+  const lowerLawn = ray.intersectObject(finish('siteGrass'))[0]?.point.y;
+  expect(lowerLawn).toBeGreaterThan(UPPER_DISTRICT_GRADE.arrivalY);
+  expect(lowerLawn).toBeLessThan(UPPER_MAIN_DECK.roofY-1);
+  expect(ray.intersectObject(finish('path'))).toHaveLength(0);
+  ray.ray.origin.copy(atPlan(365,216.3));
+  expect(ray.intersectObject(finish('siteGrass'))).toHaveLength(0);
+  for (const [x,z] of UPPER_MAIN_DECK.crestLanePx.slice(1,-1)) {
+    ray.ray.origin.copy(atPlan(x,z));
+    expect(ray.intersectObject(finish('path'))[0]?.point.y).toBeGreaterThan(UPPER_MAIN_DECK.roofY);
+  }
+  const [wallA,wallB]=UPPER_MAIN_DECK.arrivalEdgePx;
+  const face=atPlan(...wallA,9).lerp(atPlan(...wallB,9),.46);
+  const fromStreet=new Vector3(.72,0,.69).normalize();
+  ray.set(face.clone().addScaledVector(fromStreet,1),fromStreet.negate());
+  expect(ray.intersectObject(finish('courtStone'))[0]?.distance).toBeCloseTo(1,1);
+});
+
+it('grades even coarse turf triangles below the south window sill', () => {
+  const site = new Group(), parcels = new Group();
+  parcels.name='SM_Parcels_Roads_And_Stream';
+  const turf=new MeshBasicMaterial({side:DoubleSide});
+  turf.name='MAT_Site_Grass';
+  const lawn=new Mesh(new PlaneGeometry(85,72,4,4).rotateX(-Math.PI/2),turf);
+  lawn.position.copy(atPlan(378,513,7.3));
+  parcels.add(lawn);
+  site.add(parcels);
+  refineFacilityExteriors(site);
+  const ray=new Raycaster(new Vector3(),new Vector3(0,-1,0));
+  for(const [x,z] of [[364,507],[370,505],[373,501],[378,500]]) {
+    ray.ray.origin.copy(atPlan(x,z,16));
+    expect(ray.intersectObject(lawn)[0]?.point.y).toBeLessThan(4.76);
+  }
 });

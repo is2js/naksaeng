@@ -48,9 +48,11 @@ export function upperDistrictRoadX(worldZ: number): number {
 
 export const UPPER_MAIN_DECK = {
   roofY: UPPER_DISTRICT_GRADE.parkY,
-  arrivalEdgePx: [[367.5, 187.9], [357.4, 198.3], [349.2, 207.5],
+  // The retaining line reaches the inside edge of the arterial sidewalk.
+  arrivalEdgePx: [[371.1, 184.2], [367.5, 187.9], [357.4, 198.3], [349.2, 207.5],
     [342.4, 218.1], [335, 223.2], [326.4, 230.2], [321.0, 233.0]],
   capBackPx: [[312, 226], [320, 214], [337, 196], [358, 181]],
+  crestLanePx: [[349,150],[357.8,154.8],[366.5,164],[369,172.4],[368.8,178.7],[368.25,182.2]],
   play: {
     centerPx: [301, 168],
     pads: [[300.9, 145.7, 4.61], [320.2, 164.7, 2.88], [301.5, 175, 2.37],

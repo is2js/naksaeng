@@ -3,8 +3,8 @@ import * as THREE from 'three';
 // Height fraction, width fraction and centre opacity: the luminous aperture
 // opens into a soft wash and fades out well before the floor or furniture.
 const layers = [
-  [0, 0, 0], [.035, .045, .26], [.13, .15, .22], [.34, .38, .15],
-  [.60, .66, .071], [.82, .85, .024], [1, 1, 0],
+  [0, 0, .30], [.06, .10, .46], [.20, .28, .38], [.42, .52, .235],
+  [.64, .72, .10], [.84, .88, .025], [1, 1, 0],
 ] as const;
 const falloff = [0, .19, .69, 1, .69, .19, 0] as const;
 
@@ -21,10 +21,10 @@ export function createDownlightSpill(
   for (const lamp of emitters) {
     const start = pos.length / 3;
     for (const [row, [depth, spread, alpha]] of layers.entries()) {
-      const radius = (.031 + spread * .26) * unit;
+      const radius = (.038 + spread * .22) * unit;
       for (const [column, feather] of falloff.entries()) {
         const horizontal = (column / 3 - 1) * radius;
-        pos.push(lamp.x + right.x * horizontal, lamp.y - (.005 + depth * .74) * unit, lamp.z + right.z * horizontal);
+        pos.push(lamp.x + right.x * horizontal, lamp.y - (.005 + depth * .49) * unit, lamp.z + right.z * horizontal);
         rgba.push(1, 1, 1, alpha * feather);
         if (row && column) {
           const i = start + row * falloff.length + column, j = i - falloff.length;

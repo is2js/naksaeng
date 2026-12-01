@@ -1,11 +1,12 @@
 import { BufferGeometry, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, PlaneGeometry, Raycaster, Vector3, type Object3D } from 'three';
 import { expect, it } from 'vitest';
 import { refineFacilityExteriors } from './facility-exteriors';
-import { podiumAxis } from './site-109-podium-layout';
+import { podiumAt, podiumUV, RETAIL_THREE_PLAN } from './site-109-podium-layout';
+import { RETAIL_WALK_LINES } from './site-109-apron-walk';
 
 const point = (x: number, z: number, y: number): [number,number,number] => [(x - 490) * .52, y, (z - 540) * .52];
-const [a,b]=podiumAxis;
-const retail = (u: number,v: number): [number, number] => [415.8+u*a-v*b,475.8+u*b+v*a];
+const retail = (u: number,v: number) => podiumAt([u,v]);
+const [walkU,walkV] = podiumUV(RETAIL_WALK_LINES[1]);
 
 it('replaces the two archived paving layers with one continuous Community II exterior walk', () => {
   const site = new Group(), paths = new Group();
@@ -34,14 +35,37 @@ it('replaces the two archived paving layers with one continuous Community II ext
     return ray.intersectObject(mesh).map(hit => hit.point.y.toFixed(4));
   };
   for (const [x,z] of [[279.7,414.8],[307.6,456],[335.4,503],[363.3,521.5],[386.4,504],[398.3,493.4],
-    [408.7,485],retail(4.3,3.5),retail(20.45,5.1),retail(18.8,-8),retail(18.8,-25)]) {
+    [408.7,485],retail(4.3,walkV),retail(walkU+1.6,walkV+1.6),retail(walkU,-8),retail(walkU,-25)]) {
     expect(new Set(surfacesAt(paving,x,z)).size, `one floor at ${x}, ${z}`).toBe(1);
   }
-  for (const [x,z] of [[310,430],[336,467],[365,489],retail(16.45,-8),retail(21.15,-25)]) {
+  for (const [x,z] of [[310,430],[336,467],[365,489],retail(walkU-2.35,-8),retail(walkU+2.35,-25)]) {
     expect(surfacesAt(paving,x,z), `outside the path at ${x}, ${z}`).toHaveLength(0);
   }
   expect(surfacesAt(archived,294,416)).toHaveLength(0);
   expect(surfacesAt(archived,245,325).length).toBeGreaterThan(0);
+  // Probe the actual inner paved surface, excluding its 9 cm kerb: both
+  // masonry plinths have the same 22 cm reveal and no turf wedge at the turn.
+  const [east,south] = podiumUV(RETAIL_THREE_PLAN[2]);
+  for (const gap of [.12,.40]) {
+    const expected = gap > .3 ? 1 : 0;
+    for (const [x,z] of [retail(east+gap/.52,-20),retail(7,south+gap/.52)]) {
+      expect(new Set(surfacesAt(paving,x,z)).size).toBe(expected);
+    }
+  }
+  const deck = site.getObjectByName('SM_109_Community_Deck_Walks_paving') as Mesh;
+  const roof = site.getObjectByName('SM_Rebuilt_Community_Terraces_community-2_roofLawn') as Mesh;
+  // The low lift approach used to cut through the projecting corner. All its
+  // rendered vertices must remain in front of the facade, including the door sill.
+  const v = new Vector3(), vertices = deck.geometry.getAttribute('position');
+  let checked = 0;
+  for (let i=0;i<vertices.count;i++) {
+    v.fromBufferAttribute(vertices,i);
+    if (v.y >= 7.72) continue; // separate upper-deck access to 109
+    ray.ray.origin.set(v.x,16,v.z);
+    expect(ray.intersectObject(roof)).toHaveLength(0);
+    checked++;
+  }
+  expect(checked).toBeGreaterThan(6);
 });
 
 it('levels the long west frontage and blends one supported walk down to the auxiliary apron', () => {
@@ -67,7 +91,7 @@ it('levels the long west frontage and blends one supported walk down to the auxi
   };
   const west = [[271.5,394],[279.9,415],[285.1,423],[297.4,441],[307.6,456],[316,470],[327.9,489],[335.4,503]];
   const returnWalk = [[344,515],[352.3,520.4],[363.3,522],[373.5,520.1],[385,514],
-    [386.4,504],[398.3,493.4],[408.7,485],retail(4.3,3.5),retail(17,3.5),retail(18.8,-8)];
+    [386.4,504],[398.3,493.4],[408.7,485],retail(4.3,walkV),retail(walkU,walkV),retail(walkU,-8)];
   for (const [x,z] of [...west,...returnWalk]) {
     const height = surface(paving,x,z);
     const pad = surface(apronTurf,x,z);
@@ -85,5 +109,5 @@ it('levels the long west frontage and blends one supported walk down to the auxi
     }
   }
   expect(surface(paving,327.9,489)).toBeCloseTo(4.73,2);
-  expect(surface(paving,...retail(18.8,-8))).toBeCloseTo(.76,2);
+  expect(surface(paving,...retail(walkU,-8))).toBeCloseTo(.76,2);
 });

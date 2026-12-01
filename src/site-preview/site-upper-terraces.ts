@@ -1,7 +1,7 @@
 import { BufferGeometry, Color, DoubleSide, Float32BufferAttribute, InstancedMesh, Matrix4, Mesh,
   MeshStandardMaterial, Vector3, type Object3D } from 'three';
 import { siteTerrainSampler } from './site-terrain-sampler';
-import { UPPER_DISTRICT_GRADE, upperDistrictRoadX } from './site-upper-main-layout';
+import { UPPER_DISTRICT_GRADE, UPPER_MAIN_DECK, upperDistrictRoadX } from './site-upper-main-layout';
 
 type XZ = readonly [number, number];
 const plan = (x: number, z: number): XZ => [(x - 490) * .52, (z - 540) * .52];
@@ -30,14 +30,21 @@ export function upperTerraceGrade([x, z]: XZ, original: number): number {
   const cut = a[1] + (b[1]-a[1]) * Math.max(0, Math.min(1,(px-a[0])/(b[0]-a[0])));
   const rise = smooth((cut + 9 - pz)/16) * smooth((eastTurf-6.4)/7.3);
   const goal = UPPER_DISTRICT_GRADE.arrivalY + (UPPER_DISTRICT_GRADE.parkY-UPPER_DISTRICT_GRADE.arrivalY)*rise;
-  return original + (goal-original)*parcelWeight;
+  const graded = original + (goal-original)*parcelWeight;
+  // Support the upper 112 link on the high side of the extended fascia,
+  // without raising the waiting lawn or altering the public road.
+  const crest = Math.min(368.8,351.6 + .85*(pz-149));
+  const face = 184.2 + (371.1-px)*3.7/3.6;
+  const weight = smooth((pz-144)/7) * smooth((8-Math.abs(px-crest))/3.8) * smooth((face+.8-pz)/2.4);
+  return graded + (UPPER_DISTRICT_GRADE.parkY-graded)*weight;
 }
 
 type Sampler = ReturnType<typeof siteTerrainSampler>;
 const materialName = (node: Mesh) => Array.isArray(node.material) ? '' : node.material.name;
 
 /** Split oversized source triangles before draping them over a new grade, preserving authored UVs. */
-export function subdivideSurfaceInPlan(mesh: Mesh, affected: (x: number, z: number) => boolean, maxStep: number): void {
+export function subdivideSurfaceInPlan(mesh: Mesh, affected: (x: number, z: number) => boolean, maxStep: number,
+  cover: readonly (readonly [xmin:number,zmin:number,xmax:number,zmax:number])[] = []): void {
   const geometry = mesh.geometry, position = geometry.getAttribute('position'), oldIndex=geometry.getIndex();
   const point = new Vector3();
   const world = Array.from({length:position.count},(_,i): XZ => {
@@ -63,12 +70,18 @@ export function subdivideSurfaceInPlan(mesh: Mesh, affected: (x: number, z: numb
     // A triangle straddling a scope boundary can otherwise keep bisecting a
     // needle tip while its longest (out-of-scope) edge stays intact.
     if (depth >= 16) { result.push(a,b,c); return; }
+    // A long baked triangle may cross a narrow grading strip with all three
+    // edge midpoints outside it. Split the longest edge of every intersecting
+    // face in these small frontage bounds, not just its short in-scope edges.
+    const overlaps=cover.length && cover.some(([x0,z0,x1,z1])=>
+      Math.max(world[a][0],world[b][0],world[c][0])>=x0 && Math.min(world[a][0],world[b][0],world[c][0])<=x1 &&
+      Math.max(world[a][1],world[b][1],world[c][1])>=z0 && Math.min(world[a][1],world[b][1],world[c][1])<=z1);
     const pairs = [[a,b,c],[b,c,a],[c,a,b]];
     let longest = minSplit, candidate: number[] | undefined;
     for (const edge of pairs) {
       const p=world[edge[0]], q=world[edge[1]];
       const length=(p[0]-q[0])**2+(p[1]-q[1])**2;
-      if (length>longest && affected((p[0]+q[0])/2,(p[1]+q[1])/2)) { longest=length; candidate=edge; }
+      if (length>longest && (overlaps || affected((p[0]+q[0])/2,(p[1]+q[1])/2))) { longest=length; candidate=edge; }
     }
     if (!candidate) { result.push(a,b,c); return; }
     const [p,q,r]=candidate, m=midpoint(p,q);
@@ -93,6 +106,21 @@ function addPavingSamples(mesh: Mesh): void {
     return x>=bounds[0][0] && x<=bounds[1][0] && pz>=32 && pz<=390 && clearance>=3.5
       && ((pz>194 && pz<271) || clearance<16);
   },1.15);
+}
+
+const crestLane = UPPER_MAIN_DECK.crestLanePx.map(([x,z])=>plan(x,z));
+function keepCrestTreesOffPaving(p:XZ):XZ {
+  if (p[0]<crestLane[0][0] || p[0]>crestLane.at(-1)![0]+1 || p[1]<plan(0,153)[1] || p[1]>crestLane.at(-1)![1]) return p;
+  let distance=1.92, result=p;
+  for(let i=1;i<crestLane.length;i++){
+    const a=crestLane[i-1], b=crestLane[i], dx=b[0]-a[0], dz=b[1]-a[1], length=Math.hypot(dx,dz);
+    const t=Math.max(0,Math.min(1,((p[0]-a[0])*dx+(p[1]-a[1])*dz)/(length*length)));
+    const x=a[0]+t*dx, z=a[1]+t*dz, d=Math.hypot(p[0]-x,p[1]-z);
+    if(d>=distance) continue;
+    distance=d;
+    result=[x-2.55*dz/length,z+2.55*dx/length];
+  }
+  return result;
 }
 
 function blendNorthernShoulder(model: Object3D, lawn: Sampler, tint: Color): void {
@@ -183,7 +211,11 @@ export function gradeUpperTerraces(model: Object3D): Sampler {
       geometry.computeBoundingSphere();
     }
   }
-  for (const lawn of grass) reshape(lawn, (p,y) => y > -.2 ? upperTerraceGrade(p,y) : y);
+  const [loX,loZ]=plan(345,141), [hiX,hiZ]=plan(381,190);
+  for (const lawn of grass) {
+    subdivideSurfaceInPlan(lawn,(x,z)=>x>loX&&x<hiX&&z>loZ&&z<hiZ,.9);
+    reshape(lawn, (p,y) => y > -.2 ? upperTerraceGrade(p,y) : y);
+  }
   const grade = siteTerrainSampler(grass, ...bounds);
   const moves = (p: XZ) => Math.abs(upperTerraceGrade(p, 1)-1) > .001;
   model.getObjectByName(pathRoot)?.traverseVisible(node => {
@@ -232,9 +264,10 @@ export function gradeUpperTerraces(model: Object3D): Sampler {
       world.setFromMatrixPosition(matrix).applyMatrix4(node.matrixWorld);
       const p: XZ = [world.x,world.z];
       if (!moves(p)) continue;
-      const before = original(p,-Infinity), after = grade(p,-Infinity);
+      const planted=keepCrestTreesOffPaving(p);
+      const before = original(p,-Infinity), after = grade(planted,-Infinity);
       if (!Number.isFinite(before) || !Number.isFinite(after)) continue;
-      local.set(world.x,world.y+after-before,world.z).applyMatrix4(inverse);
+      local.set(planted[0],world.y+after-before,planted[1]).applyMatrix4(inverse);
       node.setMatrixAt(i,matrix.setPosition(local));
       moved = true;
     }

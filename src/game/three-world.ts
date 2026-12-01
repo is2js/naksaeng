@@ -391,8 +391,8 @@ export const STRUCTURAL_PROP_ASSETS: RuntimeAsset[] = [
     parts: [
       { shape: 'vertical-cylinder', scale: [.82, .82, .55], offset: [0, 0, .49], materialRole: 'ceiling-light-recess' },
       { shape: 'torus', scale: [1, 1, .28], offset: [0, 0, .84], materialRole: 'ceiling-light-trim' },
-      { shape: 'vertical-cylinder', scale: [.68, .68, .10], offset: [0, 0, .79], materialRole: 'ceiling-light-spot' },
-      { shape: 'vertical-cylinder', scale: [.68, .68, .13], offset: [0, 0, .17], materialRole: 'ceiling-light-spot' },
+      { shape: 'vertical-cylinder', scale: [.76, .76, .10], offset: [0, 0, .82], materialRole: 'ceiling-light-spot' },
+      { shape: 'vertical-cylinder', scale: [.76, .76, .13], offset: [0, 0, .17], materialRole: 'ceiling-light-spot' },
     ],
   },
   {
@@ -402,7 +402,7 @@ export const STRUCTURAL_PROP_ASSETS: RuntimeAsset[] = [
       { shape: 'box', scale: [1, 1, .40], offset: [0, 0, .28], materialRole: 'ceiling-light-trim' },
       { shape: 'box', scale: [1, .22, .65], offset: [0, -.385, .59], materialRole: 'ceiling-light-trim' },
       { shape: 'box', scale: [.96, .64, .17], offset: [0, .06, .52], materialRole: 'ceiling-light-recess' },
-      { shape: 'ceiling-cove-glow', scale: [.96, .64, 0], offset: [0, .06, .62], materialRole: 'ceiling-light-cove' },
+      { shape: 'ceiling-cove-glow', scale: [.96, .76, 0], offset: [0, .10, .68], materialRole: 'ceiling-light-cove' },
     ],
   },
   {
@@ -2538,11 +2538,11 @@ export class ThreeWorldRenderer {
         const glow = new THREE.PlaneGeometry(width, depth, 12, 6);
         glow.rotateX(-Math.PI / 2);
         const colors: number[] = [];
-        const edge = new THREE.Color('#c39567'), core = new THREE.Color('#ffe8be'), sample = new THREE.Color();
+        const edge = new THREE.Color('#d5aa79'), core = new THREE.Color('#fff5dc'), sample = new THREE.Color();
         const positions = glow.getAttribute('position');
         for (let i = 0; i < positions.count; i++) {
           const u = Math.abs(2 * positions.getX(i) / width), v = Math.abs(2 * positions.getZ(i) / depth);
-          sample.copy(edge).lerp(core, (1 - v ** 1.8) * (1 - .62 * u ** 8));
+          sample.copy(edge).lerp(core, (1 - v ** 2.6) * (1 - .56 * u ** 8));
           colors.push(sample.r, sample.g, sample.b);
         }
         glow.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
@@ -2564,7 +2564,7 @@ export class ThreeWorldRenderer {
         ? this.material('#817565', { roughness: .56, metalness: .22 })
         : role === 'ceiling-light-panel' || role === 'ceiling-light-spot'
         ? new THREE.MeshStandardMaterial({ color: '#fff7e0', emissive: '#ffe0aa',
-          emissiveIntensity: role === 'ceiling-light-spot' ? .65 : .38, roughness: .48 })
+          emissiveIntensity: role === 'ceiling-light-spot' ? .96 : .38, roughness: .48 })
         : role === 'ceiling-light-cove'
         ? new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, toneMapped: false })
         : role === 'desk-worktop' || role === 'dresser-worktop'

@@ -2,12 +2,16 @@ import { BufferGeometry, DoubleSide, Float32BufferAttribute, Group, Matrix4, Mes
   type Object3D } from 'three';
 import { siteTerrainSampler } from './site-terrain-sampler';
 import { subdivideSurfaceInPlan } from './site-upper-terraces';
-import { COMMUNITY_TWO_PLAN, podiumAxis } from './site-109-podium-layout';
+import { LIFT_WALK_JUNCTION } from './site-109-apron-walk';
+import { COMMUNITY_TWO_PLAN, podiumAt, podiumAxis, podiumUV } from './site-109-podium-layout';
 
 type Point = readonly [x: number, z: number];
 type Position = readonly [number, number, number];
 const world = ([x, z]: Point): Point => [(x - 490) * .52, (z - 540) * .52];
 const name = 'SM_109_Community_Deck_Walks';
+const shaft: Point = [386.7,480];
+const [shaftU] = podiumUV(shaft);
+const [,glazingV] = podiumUV(COMMUNITY_TWO_PLAN[4]);
 
 /** North-up registration of the annotated plan; the spur endpoints are the tower-side landings. */
 export const COMMUNITY_109_DECK = {
@@ -16,8 +20,11 @@ export const COMMUNITY_109_DECK = {
   spine: [[395.8,473.3],[397.1,467.85],[395.85,466.35],[392.9,464.2],[388.8,460.8]],
   // The shaft door currently faces the northwestern roof court.
   liftLink: [[384.64,478.12],[384.75,475.8],[386.3,473.4],[389.05,473.45],[392.3,474.5],[395.8,473.3]],
-  outerTie: [408.7,485],
-  approach: [[408.7,485],[403.2,486.2],[400,487.2],[396.6,486],[393.3,482.8],[391.1,482.45]],
+  outerTie: LIFT_WALK_JUNCTION,
+  // Join beside the recessed glazing, not around the projecting corner.
+  // The last straight approaches the same shaft below its roof landing.
+  approach: [LIFT_WALK_JUNCTION,podiumAt([shaftU,glazingV+9]),
+    podiumAt([shaftU,glazingV+4]),podiumAt([shaftU,glazingV+1.6])],
 } as const satisfies {
   line2: readonly Point[]; line3: readonly Point[]; spine: readonly Point[];
   liftLink: readonly Point[]; outerTie: Point; approach: readonly Point[];
@@ -28,7 +35,7 @@ export const COMMUNITY_109_DECK = {
 const [wallX,wallZ] = world(COMMUNITY_TWO_PLAN[4]);
 const axis = podiumAxis;
 const normal: Point=[-axis[1],axis[0]];
-const marker=world([386.7,480]);
+const marker=world(shaft);
 const t=(marker[0]-wallX)*axis[0]+(marker[1]-wallZ)*axis[1];
 const lowerDoor: Point=[wallX+axis[0]*t,wallZ+axis[1]*t];
 const threshold=(offset: number, depth: number): Point=>
@@ -155,10 +162,12 @@ export function rebuild109DeckWalks(model: Object3D, roofY: number): void {
   const outer=terrace.getObjectByName(`${terrace.name}_courtPaver`);
   const sample=siteTerrainSampler(outer ? [outer] : [],world([390,477]),world([414,504]));
   const tie=world(COMMUNITY_109_DECK.outerTie);
-  const fallbackTie=world([403.5,488.7]);
+  const fallbackTie=world([393.3,498.3]);
   const directTieY=sample(tie,NaN);
   const approachY=(Number.isFinite(directTieY) ? directTieY : sample(fallbackTie,2.72))+.015;
-  const approach=[...(Number.isFinite(directTieY)?[]:[fallbackTie]),...COMMUNITY_109_DECK.approach.map(world),threshold(0,.06)];
+  // A missing height sample may use the adjacent paving's level, but must
+  // not add a second strip along the already-paved exterior walk.
+  const approach=[...COMMUNITY_109_DECK.approach.map(world),threshold(0,.06)];
   levelLowerApproach(model,approach,approachY,sample);
   paving.ribbon(approach,1.67,(_,t)=>approachY+.07*t,.14);
   paving.doorway(approachY+.07);

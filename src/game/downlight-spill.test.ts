@@ -25,7 +25,7 @@ describe('cutaway downlight wash', () => {
     const bands = new Map<number, [number, number][]>();
     for (let i = 0; i < pos.count; ++i) {
       const depth = (source.y - pos.getY(i)) * cell;
-      expect(depth).toBeGreaterThan(0); expect(depth).toBeLessThan(.80);
+      expect(depth).toBeGreaterThan(0); expect(depth).toBeLessThan(.50);
       const row = bands.get(depth) || [];
       row.push([Math.hypot(pos.getX(i) - source.x, pos.getZ(i) - source.z) * cell, color.getW(i)]);
       bands.set(depth, row);
@@ -35,10 +35,13 @@ describe('cutaway downlight wash', () => {
     for (const row of rows) {
       expect(row[0][1]).toBe(0); expect(row.at(-1)![1]).toBe(0);
       expect(row[3][1]).toBeGreaterThanOrEqual(row[2][1]);
-      expect(row[3][1]).toBeLessThan(.30);
+      expect(row[3][1]).toBeLessThan(.50);
     }
-    expect(rows[1][3][1]).toBeGreaterThan(.1);
-    expect(rows[1][3][1]).toBeGreaterThan(rows.at(-2)![3][1]);
+    // Concentrate the visible wash at the lens; leave the tail barely perceptible.
+    expect(rows[0][3][1]).toBeGreaterThan(.28);
+    expect(rows[1][3][1]).toBeGreaterThan(.40);
+    expect(rows.at(-2)![3][1]).toBeLessThan(.04);
+    for (let i = 2; i < rows.length; i++) expect(rows[i][3][1]).toBeLessThan(rows[i - 1][3][1]);
     expect(rows.at(-1)!.every(([, a]) => a === 0)).toBe(true);
     // MeshBasicMaterial is one-sided: every triangle must face the cutaway camera.
     const i = mesh.geometry.index!, a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();

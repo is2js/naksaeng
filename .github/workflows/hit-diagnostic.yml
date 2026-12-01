@@ -1,0 +1,43 @@
+name: HIT connection diagnostic
+on:
+  push:
+    branches: [codex/hit-diagnostic]
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check connection without exposing statistics or credentials
+        env:
+          GOATCOUNTER_SITE: ${{ vars.GOATCOUNTER_SITE }}
+          GOATCOUNTER_STATS_TOKEN: ${{ secrets.GOATCOUNTER_STATS_TOKEN }}
+        run: |
+          node --input-type=module <<'NODE'
+          const site = process.env.GOATCOUNTER_SITE || '';
+          const token = process.env.GOATCOUNTER_STATS_TOKEN || '';
+          if (!/^[a-z0-9-]+$/.test(site) || !token) {
+            console.log('configuration: missing'); process.exit(0);
+          }
+          const origin = `https://${site}.goatcounter.com`;
+          try {
+            const opts = {redirect:'manual', signal:AbortSignal.timeout(12000)};
+            const dashboard = await fetch(origin + '/', opts);
+            console.log('dashboard status:', dashboard.status);
+            console.log('login redirect valid:', new URL(dashboard.headers.get('location') || '/', origin).href === origin + '/user/new');
+            const native = await fetch(origin + '/counter/TOTAL.json', opts);
+            console.log('native counter status:', native.status);
+            const url = new URL('/api/v0/stats/total', origin);
+            url.searchParams.set('start', '2026-01-01T00:00:00Z');
+            url.searchParams.set('path_by_name', 'true');
+            url.searchParams.set('include_paths', '/playground');
+            const response = await fetch(url, {...opts, headers:{Authorization:`Bearer ${token}`, 'Content-Type':'application/json'}});
+            console.log('stats API status:', response.status);
+            if (response.ok) {
+              const body = await response.json();
+              console.log('total valid:', Number.isSafeInteger(body.total) && body.total >= 0);
+              console.log('events valid:', Number.isSafeInteger(body.total_events) && body.total_events >= 0);
+              console.log('total covers events:', body.total >= body.total_events);
+            }
+          } catch { console.log('connection or parse failure'); }
+          NODE

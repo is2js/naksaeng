@@ -165,6 +165,7 @@ export function householdShellHeader(exportId: string, fallback = false, overvie
       <a href="${resolveProjectUrl('guides/')}">가이드</a>
     </nav>
     <div class="household-header-actions" aria-label="세대 메뉴">
+      <span class="playground-hit-badge playground-hit-header" data-hit-slot hidden aria-label="누적 방문"><span aria-hidden="true">HIT</span> <strong></strong></span>
       ${operator ? `<a class="household-header-action" href="${householdHref}" aria-label="${householdLabel}"><span>${householdLabel}</span><small aria-hidden="true">${overview ? '선택' : '현황'}</small></a>` : ''}
       ${showStorageControls ? '<button type="button" id="selector-open-storage" class="household-header-action" aria-label="저장 관리"><span>저장 관리</span><small aria-hidden="true">저장</small></button>' : ''}
       <div class="build-chip" title="현재 정적 자산 스냅샷">
@@ -210,7 +211,7 @@ export function waitForHouseholdSelection(
             </nav>
             <p class="eyebrow">BUNDANG FIRST VILLAGE</p>
             <h1 id="household-selector-title" tabindex="-1">분당퍼스트빌리지 동 선택</h1>
-            <p id="household-selector-description">먼저 확인할 동을 선택해 주세요. 다음 화면에서 해당 동의 세대를 선택할 수 있습니다.</p>
+            <p id="household-selector-description" hidden>먼저 확인할 동을 선택해 주세요. 다음 화면에서 해당 동의 세대를 선택할 수 있습니다.</p>
           </div>
           <div class="household-legend" id="household-selector-legend" aria-label="평형 색상 범례" hidden>
             <span class="unit-51a"><i></i>51A</span><span class="unit-55a"><i></i>55A</span><span class="unit-55b"><i></i>55B</span><span class="unit-59a"><i></i>59A</span><span class="is-pilotis"><i>×</i>필로티</span>
@@ -554,6 +555,7 @@ export function waitForHouseholdSelection(
       dock.hidden = true;
       legend.hidden = true;
       title.textContent = '분당퍼스트빌리지 동 선택';
+      description.hidden = true;
       description.textContent = shareAuthentication
         ? '공유 놀이터에서 사용할 동을 선택해 주세요. 세대 선택은 필요하지 않습니다.'
         : useBuildingMap ? mapDescription : cardDescription;
@@ -600,6 +602,7 @@ export function waitForHouseholdSelection(
       legend.hidden = false;
       rows.innerHTML = `<section class="household-building-row is-single" data-line-count="${building.lines.length}" style="--building-count:1" aria-label="${building.buildingId}동 세대">${floorRail()}${householdBuildingCard(building)}</section>`;
       title.textContent = `${building.buildingId}동 세대 선택`;
+      description.hidden = false;
       description.innerHTML = '<strong class="household-selection-privacy">선택한 세대는 저장되지 않으며</strong> 층/타입을 구분하여 인증에 사용됩니다.';
       selectedBuilding.textContent = `${building.buildingId}동 선택됨`;
       buildingStep.classList.remove('is-current');
@@ -629,6 +632,7 @@ export function waitForHouseholdSelection(
       dock.classList.toggle('is-authenticated', nicknameVerified);
       legend.hidden = true;
       title.textContent = '닉네임 입력';
+      description.hidden = false;
       description.textContent = shareAuthentication
         ? '닉네임을 입력하면 공유받은 놀이터를 읽기 전용으로 열람할 수 있습니다.'
         : '닉네임을 입력하면 누구나 입장할 수 있습니다. 회원 기능을 사용하려면 인증을 확인해 주세요.';

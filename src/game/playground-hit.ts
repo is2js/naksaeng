@@ -14,6 +14,17 @@ const privateRequest = {
   credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error',
 } as const;
 
+let displayedTotal: string | null = null;
+function syncHitSlots(): void {
+  if (displayedTotal === null) return;
+  document.querySelectorAll<HTMLElement>('[data-hit-slot]').forEach((slot) => {
+    const number = slot.querySelector<HTMLElement>('strong');
+    if (!number) return;
+    number.textContent = displayedTotal;
+    slot.hidden = false;
+  });
+}
+
 async function displayAndCount(card: HTMLElement, number: HTMLElement): Promise<void> {
   try {
     const response = await fetch(entry + 'hit-counter.json', {
@@ -21,8 +32,10 @@ async function displayAndCount(card: HTMLElement, number: HTMLElement): Promise<
     });
     const snapshot: unknown = response.ok ? await response.json() : null;
     if (!isSnapshot(snapshot)) return;
-    number.textContent = snapshot.total.toLocaleString('ko-KR');
+    displayedTotal = snapshot.total.toLocaleString('ko-KR');
+    number.textContent = displayedTotal;
     card.hidden = false;
+    syncHitSlots();
 
     const preferences = navigator as Navigator & { globalPrivacyControl?: boolean };
     if (preferences.doNotTrack === '1' || preferences.globalPrivacyControl) return;
@@ -37,9 +50,11 @@ async function displayAndCount(card: HTMLElement, number: HTMLElement): Promise<
 
 let scheduled = false;
 export function schedulePlaygroundHit(): void {
-  if (scheduled || typeof window === 'undefined' || window.top !== window
+  if (typeof window === 'undefined' || window.top !== window
     || window.location?.origin !== origin
     || (window.location.pathname !== entry && window.location.pathname !== entry + 'index.html')) return;
+  syncHitSlots();
+  if (scheduled) return;
   const card = document.querySelector<HTMLElement>('[data-hit-card]');
   const number = card?.querySelector<HTMLElement>('[data-hit-total]');
   if (!card || !number) return;

@@ -13,8 +13,11 @@ async function fixture(options: {
   const listeners: Array<() => void> = [];
   const label = { textContent: '' };
   const card = { querySelector: () => label, hidden: true };
+  const slotLabel = { textContent: '' };
+  const slot = { querySelector: () => slotLabel, hidden: true };
   const doc = {
     querySelector: () => card, visibilityState: options.hidden ? 'hidden' : 'visible',
+    querySelectorAll: () => [slot],
     addEventListener: (_: string, listener: () => void) => listeners.push(listener),
     get referrer(): never { throw new Error('must never read referrer'); },
   };
@@ -42,7 +45,7 @@ async function fixture(options: {
     while (idle.length) idle.shift()!();
     await new Promise(resolve => setTimeout(resolve, 0));
   }
-  return { ready, settle, frames, idle, listeners, network, card, label, doc };
+  return { ready, settle, frames, idle, listeners, network, card, label, slot, slotLabel, doc };
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -69,6 +72,14 @@ describe('public HIT card', () => {
     ]);
     expect(f.label.textContent).toBe('12,345');
     expect(f.card.hidden).toBe(false);
+    expect(f.slotLabel.textContent).toBe('12,345');
+    expect(f.slot.hidden).toBe(false);
+    f.slot.hidden = true; // Rebuilt header after an SPA transition.
+    f.slotLabel.textContent = '';
+    f.ready();
+    expect(f.slot.hidden).toBe(false);
+    expect(f.slotLabel.textContent).toBe('12,345');
+    expect(f.network).toHaveBeenCalledTimes(2);
   });
 
   it.each([

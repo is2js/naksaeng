@@ -93,6 +93,9 @@ input:focus-visible {
 }
 .playground-hit-badge > span { color: var(--mint); font-weight: 700; letter-spacing: .08em; }
 .playground-hit-badge strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+.playground-header-actions { justify-self: end; display: flex; align-items: center; gap: 7px; }
+.playground-hit-header { white-space: nowrap; font-size: 12px; }
+.playground-hit-header[hidden] { display: none; }
 
 .topbar {
   height: 76px;

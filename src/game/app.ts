@@ -615,9 +615,12 @@ export class ShowcaseApp {
             <a href="${resolveProjectUrl('interior-admin/')}">인테리어 관리</a>` : ''}
             <a data-open-guide="playground" data-guide-page="playground" href="${guidePageUrl('playground', this.playgroundReturnUrl())}">가이드</a>
           </nav>
+          <div class="playground-header-actions">
+          <span class="playground-hit-badge playground-hit-header" data-hit-slot hidden aria-label="누적 방문"><span aria-hidden="true">HIT</span> <strong></strong></span>
           <div class="build-chip" title="현재 정적 자산 스냅샷">
             <span class="status-dot ${fallback ? 'is-amber' : ''}"></span>
             <span><small>STATIC BUILD</small><b>${escapeHtml(this.catalog.exportId)}</b></span>
+          </div>
           </div>
         </header>
 

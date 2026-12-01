@@ -139,7 +139,24 @@ describe('서비스 문의 실내 방향 시각 열림', () => {
           const posed = new THREE.Vector2(leaves[0].position.x - hinge.x, leaves[0].position.z - hinge.z).normalize();
           const bounds = roomZones!.find(row => row.id === id)!.boundsMeters as number[];
           const center = renderer.localPoint(apartment, [(bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2]);
-          expect(closed.angleTo(posed) * 180 / Math.PI).toBeCloseTo(82, 6);
+          const is55BEnsuite = unitType === '55B' && id === 'bathroom-1';
+          expect(closed.angleTo(posed) * 180 / Math.PI).toBeCloseTo(is55BEnsuite ? 90 : 82, 6);
+          if (is55BEnsuite) {
+            // Check the rendered slab, not just the hinge label. No part may
+            // protrude into the door-to-basin aisle in any reflected floorplan.
+            const wall = apartment.geometry!.wallSegments!.find(w => w.id === 'bedroom-1-bathroom-1')!;
+            const wa = renderer.localPoint(apartment, point(wall.a)) as THREE.Vector3;
+            const wb = renderer.localPoint(apartment, point(wall.b)) as THREE.Vector3;
+            const line = new THREE.Line3(wa.setY(0), wb.setY(0));
+            const panel = leaves[0], vertices = panel.geometry.getAttribute('position');
+            panel.updateMatrixWorld(true);
+            for (let i = 0; i < vertices.count; i++) {
+              const vertex = new THREE.Vector3().fromBufferAttribute(vertices, i).applyMatrix4(panel.matrixWorld).setY(0);
+              const offsetMeters = line.closestPointToPoint(vertex, true, new THREE.Vector3()).distanceTo(vertex) * apartment.geometry!.cellSizeMeters!;
+              expect(offsetMeters).toBeGreaterThan(Number(wall.thicknessMeters) / 2);
+              expect(offsetMeters).toBeLessThan(.18);
+            }
+          }
           const across = new THREE.Vector2(-closed.y, closed.x);
           expect(posed.dot(across) * across.dot(new THREE.Vector2(center.x - hinge.x, center.z - hinge.z))).toBeGreaterThan(0);
           expect(renderer.structureOccluders.at(-1).mesh).toBe(leaves[0]);

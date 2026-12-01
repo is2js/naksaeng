@@ -2040,10 +2040,14 @@ export class ThreeWorldRenderer {
         ? solidBlockCrossesSightline(entry.footprint, camera, target)
         : entry.segments.some(([start, end]) => wallCrossesSightline(start, end, camera, target, entry.contactHalfThickness));
       const actorOccluded = Boolean(focus && crossesSightline(focus));
-      const occluded = actorOccluded || Boolean(focus && fixtureTargets.some((target) =>
+      // At the wash position, even a 28%-opaque wall cap reads as a solid
+      // partition across the basin. Cut away the local foreground wall,
+      // including its cap/finish, without removing its collision or laser face.
+      const washCutaway = fixtureTargets.some(target =>
         entry.segments.some(([start, end]) => distanceToOcclusionSegment(target, start, end) <= fixtureWallDistance)
-          && crossesSightline(target)));
-      const target = occluded ? Math.min(entry.baseOpacity, 0.28) : entry.baseOpacity;
+          && (actorOccluded || crossesSightline(target)));
+      const occluded = actorOccluded || washCutaway;
+      const target = washCutaway ? 0 : actorOccluded ? Math.min(entry.baseOpacity, 0.28) : entry.baseOpacity;
       if (occluded) fadedCount += 1;
       const duration = target < entry.currentOpacity ? 160 : 240;
       const blend = Math.min(1, elapsed / Math.max(1, duration));
@@ -2501,6 +2505,12 @@ export class ThreeWorldRenderer {
     const roomFinish = asset?.mountingKind === 'room-finish';
     const wallFinish = String(prop.installationRole || '').includes('wall-');
     let sourceParts = asset?.parts?.length ? asset.parts : [{ shape: 'box', scale: [1, 1, 1], offset: [0, 0, 0.5] }];
+    if (this.apartment?.unitTypeId === '55B' && prop.anchorId === 'bathroom-1.wetFixture'
+      && prop.assetId === 'shower-booth-glass-corner') {
+      // Use the bathroom's tiled floor, not a raised opaque white plinth
+      // behind the shower glass. The glass and shower hardware remain.
+      sourceParts = sourceParts.filter(part => part.materialRole !== 'secondary');
+    }
     const bodyColor = new THREE.Color(palette.primary);
     if (/^istarpark-owned-computer-desk-(1200|800)$/.test(String(prop.assetId))
       && Math.min(bodyColor.r, bodyColor.g, bodyColor.b) > .64) {

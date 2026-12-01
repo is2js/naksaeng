@@ -121,7 +121,7 @@ describe('외벽·창 구조부의 actor-only fade', () => {
     });
     focus(2.2, .5); // Camera and actor are on the same side, but the toilet is behind the wall.
     expect(frame(80).some(part => part.mesh === wall)).toBe(false); // No actor mask while the actor is in front.
-    expect((wall.material as THREE.Material).opacity).toBeLessThan(.3);
+    expect((wall.material as THREE.Material).opacity).toBe(0);
     focus(2.8, 2.5); // Still inside the room, but no longer near the toilet.
     expect(frame(120).some(part => part.mesh === wall)).toBe(false);
     expect((wall.material as THREE.Material).opacity).toBe(1);

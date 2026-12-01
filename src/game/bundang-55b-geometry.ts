@@ -158,7 +158,8 @@ function buildGeometry(source: ApartmentGeometry): ApartmentGeometry {
     openings.push({ id: `${id}-window`, type: 'window', a: first, b: last, baseMeters: sill, heightMeters: height, frameThicknessMeters: .06 });
   };
   const door = (id: string, a: Point, b: Point, start: number, end: number, normal: Point,
-    kind = 'interior', thickness = .12, type = 'interior-door', double = false, angle = 82): void => {
+    kind = 'interior', thickness = .12, type = 'interior-door', double = false, angle = 82,
+    hingeEndpoint: 'a' | 'b' = 'b'): void => {
     const [first, last] = split(id, a, b, start, end, kind, thickness);
     openings.push({ id: `${id}-opening`, type, a: first, b: last, baseMeters: 0, heightMeters: 2.1,
       leafHeightMeters: 1.92, leafWidthScale: double ? .92 : .90,
@@ -166,7 +167,7 @@ function buildGeometry(source: ApartmentGeometry): ApartmentGeometry {
       leafWallClearanceMeters: .07, leafHingeClearanceMeters: .14,
       wallThicknessMeters: thickness, leafYawDeg: angle, leafOpenAngleDeg: angle,
       leafState: 'open', swingDirection: type === 'entry-door' ? 'outward' : 'inward',
-      interiorNormal: normal, hingeEndpoint: 'b', passableWhenClosed: false,
+      interiorNormal: normal, hingeEndpoint, passableWhenClosed: false,
       ...(double ? { leafCount: 2, hingeEndpoints: ['a', 'b'], handleMeeting: 'center', leafMaterial: 'plaster' } : {}),
     });
   };
@@ -199,7 +200,9 @@ function buildGeometry(source: ApartmentGeometry): ApartmentGeometry {
     baseMeters: 0, heightMeters: 2.1, wallThicknessMeters: .12, interiorNormal: [0, -1],
     leafHeightMeters: 1.92, leafWidthScale: .90, leafThicknessMeters: .045,
     leafOpenAngleDeg: 82, leafState: 'open', hingeEndpoint: 'a', passableWhenClosed: false });
-  door('dress-south', p(3.21, 1.81), p(5.77, 1.81), .15, .95, [0, 1]);
+  // The 55B plan parks the open ensuite leaf on the bedroom-side jamb.
+  // Hanging it on the basin-side jamb puts a full-height panel in the wash aisle.
+  door('dress-south', p(3.21, 1.81), p(5.77, 1.81), .15, .95, [0, 1], 'interior', .12, 'interior-door', false, 90, 'a');
   full('bathroom-1-south', p(3.21, 3.46), p(5.77, 3.46), 'service', .20);
   full('pantry-west', p(5.77, 1.81), p(5.77, 3.46), 'service', .20);
   // The pantry north edge belongs to the exterior entry wall, not a duplicate mesh.

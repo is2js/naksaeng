@@ -1,4 +1,5 @@
 import { escapeHtml, resolveProjectUrl, resolveReferencedUrl } from './base';
+import { schedulePlaygroundHit } from './playground-hit';
 import '../styles/share-dialog.css';
 import '../styles/room-zone-notice.css';
 import { RoomZoneNotice } from './room-zone-notice';
@@ -3014,6 +3015,7 @@ export class ShowcaseApp {
     this.minimap.setWorld(world, planDefinition.variant);
     this.get<HTMLElement>('.floorplan-minimap').setAttribute('aria-label', `${map.unitType} 참고 평면도 크게 보기`);
     this.get<HTMLElement>('#stage-loader').classList.add('is-hidden');
+    schedulePlaygroundHit();
     this.renderInspectionLaserHud();
 
     if (updateUrl) this.updateQuery();

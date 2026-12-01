@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  schedule:
+    - cron: "37 19 * * *" # approximately 04:37 KST
 
 permissions:
   contents: read
@@ -11,11 +13,34 @@ permissions:
   id-token: write
 
 concurrency:
-  group: pages
+  # A low-priority counter refresh must not cancel a production push/build.
+  group: ${{ github.event_name == 'schedule' && 'pages-hit-refresh' || 'pages' }}
   cancel-in-progress: true
 
 jobs:
+  refresh:
+    if: github.event_name == 'schedule' && vars.GOATCOUNTER_SITE != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.compare.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: scripts/playground-hit-snapshot.mjs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - id: compare
+        run: node scripts/playground-hit-snapshot.mjs --check
+        env:
+          GOATCOUNTER_SITE: ${{ vars.GOATCOUNTER_SITE }}
+          GOATCOUNTER_STATS_TOKEN: ${{ secrets.GOATCOUNTER_STATS_TOKEN }}
+
   build:
+    needs: refresh
+    if: >-
+      !cancelled() && (github.event_name != 'schedule' || needs.refresh.outputs.changed == 'true')
     # Keep Playwright apt dependencies on a stable supported distribution.
     # The ubuntu-latest 26.04 image hit a Microsoft apt-repository 403.
     runs-on: ubuntu-24.04
@@ -28,9 +53,14 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Run focused unit tests
-        run: npm run test:unit && npm run test:document-archive
+        run: npm run test:unit && npm run test:document-archive && node --test scripts/playground-hit-snapshot.test.mjs
       - name: Build district portal and A1 app
         run: npm run build
+      - name: Prepare public HIT total (never expose private dashboard statistics)
+        run: node scripts/playground-hit-snapshot.mjs
+        env:
+          GOATCOUNTER_SITE: ${{ vars.GOATCOUNTER_SITE }}
+          GOATCOUNTER_STATS_TOKEN: ${{ secrets.GOATCOUNTER_STATS_TOKEN }}
       - name: Verify static output
         run: npm run verify:dist
       - name: Install smoke-test browser
@@ -45,12 +75,25 @@ jobs:
           path: dist
 
   deploy:
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    concurrency:
+      group: pages-publish
+      cancel-in-progress: ${{ github.event_name != 'schedule' }}
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-24.04
     needs: build
     steps:
+      - name: Confirm a refresh still targets the current production revision
+        id: revision
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          if [ "$head_sha" = "$GITHUB_SHA" ]; then echo 'current=true' >> "$GITHUB_OUTPUT"; fi
       - name: Deploy to GitHub Pages
+        if: github.event_name != 'schedule' || steps.revision.outputs.current == 'true'
         id: deployment
         uses: actions/deploy-pages@v4

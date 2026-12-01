@@ -1,4 +1,5 @@
 import { escapeHtml, resolveProjectUrl } from './base';
+import { schedulePlaygroundHit } from './playground-hit';
 import type { ShowcaseCatalog } from './types';
 import {
   BUNDANG_HOUSEHOLD_CATALOG,
@@ -365,11 +366,13 @@ export function waitForHouseholdSelection(
           if (events.signal.aborted || picker.hidden) return;
           mapStage.classList.add('is-ready');
           paintMapChoice();
+          schedulePlaygroundHit();
         },
         onError: () => {
           const focusedList = mapStage.querySelector('.household-building-map-list')?.contains(document.activeElement);
           mapStage.classList.remove('is-ready');
           if (focusedList) mapHost.querySelector<HTMLButtonElement>('[data-site-retry]')?.focus({ preventScroll: true });
+          if (!events.signal.aborted && !picker.hidden) schedulePlaygroundHit();
         },
       });
       initialMapLoad = undefined;
@@ -825,5 +828,6 @@ export function waitForHouseholdSelection(
     const initialBuilding = buildingFromHash(window.location.hash);
     if (initialBuilding) showBuilding(initialBuilding, false);
     else showBuildingPicker();
+    if (initialBuilding || !useBuildingMap) schedulePlaygroundHit();
   });
 }

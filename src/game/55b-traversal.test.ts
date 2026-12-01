@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { apartmentUnitWorldPoint } from './apartment-transform';
+import { apartmentUnitWorldPoint, apartmentWorldPointToLocalMeters } from './apartment-transform';
 import { applyPlanVariant, availablePlanVariants } from './plan-variants';
 import type { ApartmentPointObject, StaticMapEntry, WorldChunk, WorldData, WorldObject } from './types';
 import { canTraverse, crossesApartmentWall, isWalkable } from './world';
@@ -98,17 +98,28 @@ function openingCrossings(world: WorldData, apartment: WorldObject, opening: Apa
 }
 
 describe('Bundang runtime traversal openings', () => {
-  it('allows real previously blocked 51A bedroom and bathroom edge steps', () => {
+  it('blocks 51A steps into the bathroom jamb but allows the adjacent real doorway', () => {
     const world = loadWorld('51A');
     applyPlanVariant(world, 'A');
-    for (const [fromX, fromY, toX, toY] of [[8, 21, 9, 22], [13, 34, 13, 35]]) {
-      expect(isWalkable(world, fromX, fromY)).toBe(true);
-      expect(canTraverse(world, fromX, fromY, toX, toY)).toBe(true);
-      expect(canTraverse(world, toX, toY, fromX, fromY)).toBe(true);
-    }
+    expect(canTraverse(world, 8, 21, 9, 22)).toBe(false); // cuts across the shared corner
+    expect(canTraverse(world, 13, 34, 13, 35)).toBe(false); // lands inside the jamb
+    expect(canTraverse(world, 9, 21, 9, 22)).toBe(true); // across the opening at local y=5.5m
+    expect(canTraverse(world, 9, 22, 9, 21)).toBe(true);
   });
   for (const unitType of ['51A', '55A', '55B', '59A']) {
     for (const variant of availablePlanVariants(unitType)) {
+      it(`keeps the solid bathroom walls of ${unitType}-${variant} closed to walking`, () => {
+        const world = loadWorld(unitType);
+        applyPlanVariant(world, variant);
+        const apartment = world.objects.find(object => object.type === 'enterable-apartment-unit-v1')!;
+        const leaks: string[] = [];
+        for (const wall of apartment.geometry!.wallSegments!) {
+          if (!/bath|dress/i.test(String(wall.id)) || Number(wall.baseMeters || 0) > .35) continue;
+          const leaked = openingCrossings(world, apartment, wall).filter(step => step.allowed);
+          if (leaked.length) leaks.push(String(wall.id));
+        }
+        expect(leaks).toEqual([]);
+      });
       it(`connects ${unitType}-${variant} entrance to every interior room`, () => {
         const world = loadWorld(unitType);
         applyPlanVariant(world, variant);
@@ -121,6 +132,22 @@ describe('Bundang runtime traversal openings', () => {
             return isWalkable(world, x, y);
           });
           expect(candidates.some((key) => reached.has(key)), `${unitType}-${variant}:${roomId}`).toBe(true);
+          if (!roomId.startsWith('bathroom-')) continue;
+          const fixtures = (apartment.geometry!.optionAnchors!.bathrooms as Record<string, { fixtureWallSide: string }>)[roomId];
+          const front = ({ east: [-1, 0], west: [1, 0], south: [0, -1], north: [0, 1] } as Record<string, [number, number]>)[fixtures.fixtureWallSide];
+          for (const kind of ['toilet', 'basin']) {
+            const prop = apartment.geometry!.interiorProps!.find(row => row.anchorId === `${roomId}.${kind}`)!;
+            const [px, py] = prop.positionMeters!;
+            const reachableFront = candidates.some(key => {
+              if (!reached.has(key)) return false;
+              const [x, y] = key.split(',').map(Number);
+              const [lx, ly] = apartmentWorldPointToLocalMeters(apartment, {x,y});
+              const dx = lx - px, dy = ly - py;
+              return dx * front[0] + dy * front[1] > .1 && Math.abs(dx * front[1] - dy * front[0]) <= .4
+                && Math.hypot(dx, dy) <= 1;
+            });
+            expect(reachableFront, `${unitType}-${variant}:${roomId}:${kind} front`).toBe(true);
+          }
         }
       });
 
@@ -203,7 +230,8 @@ describe('Bundang runtime traversal openings', () => {
       expect(canTraverse(world, 15, y, 14, y)).toBe(true);
     }
     expect(canTraverse(world, 13, 13, 14, 14)).toBe(true);
-    expect(canTraverse(world, 15, 17, 14, 16)).toBe(true);
+    expect(canTraverse(world, 15, 17, 14, 16)).toBe(false); // crosses the solid upper jamb at y=3.1
+    expect(canTraverse(world, 15, 16, 14, 15)).toBe(true);
     expect(canTraverse(world, 13, 13, 15, 13)).toBe(false);
     expect(canTraverse(world, 13, 17, 15, 17)).toBe(false);
     expect(JSON.stringify(world.objects)).toBe(originalGeometry);

@@ -4,10 +4,10 @@ import type { WorldObject } from './types';
 /** Visual pose only: authored openings remain the collision/measurement source. */
 export const INTERIOR_DOOR_VISUAL_OPEN_ANGLE_DEG = 90 * .30;
 
-export function doorVisualOpenAngleDeg(opening: Record<string, unknown>): number {
+export function doorVisualOpenAngleDeg(opening: Record<string, unknown>, useAuthoredAngle = false): number {
   if (opening.leafVisible === false
     || ['none', 'closed', 'closed-passable'].includes(String(opening.leafState || 'open'))) return 0;
-  if (opening.type === 'interior-door' || opening.type === 'entry-door') return INTERIOR_DOOR_VISUAL_OPEN_ANGLE_DEG;
+  if (!useAuthoredAngle && (opening.type === 'interior-door' || opening.type === 'entry-door')) return INTERIOR_DOOR_VISUAL_OPEN_ANGLE_DEG;
   // Other opening kinds keep their explicitly authored pose.
   const authored = Number(opening.leafOpenAngleDeg);
   return Math.abs(Number.isFinite(authored) ? authored : 82);
@@ -22,7 +22,18 @@ export function bundangServiceDoorInwardNormalWorld(
   if (!['51A', '55A', '55B', '59A'].includes(String(object.unitTypeId || '').toUpperCase())
     || opening.type !== 'interior-door'
     || !/^(?:utility-kitchen|outdoor-unit)-(?:east|west)-opening$/.test(String(opening.id || ''))) return null;
-  const normal = opening.interiorNormal;
+  return transformedDoorNormal(object, opening.interiorNormal);
+}
+
+/** The fixture anchors name the actual room entrance (including dress-south in 55B). */
+export function bathroomDoorInwardNormalWorld(object: WorldObject, opening: Record<string, unknown>): NumericPoint | null {
+  const baths = object.geometry?.optionAnchors?.bathrooms;
+  if (opening.type !== 'interior-door' || !opening.id || !baths || typeof baths !== 'object'
+    || !Object.values(baths).some(bath => bath?.facesOpeningId === opening.id)) return null;
+  return transformedDoorNormal(object, opening.interiorNormal);
+}
+
+function transformedDoorNormal(object: WorldObject, normal: unknown): NumericPoint | null {
   if (!Array.isArray(normal) || normal.length < 2 || !normal.slice(0, 2).every(Number.isFinite)) return null;
   const origin = apartmentUnitWorldPoint(object, [0, 0]);
   const tip = apartmentUnitWorldPoint(object, [Number(normal[0]), Number(normal[1])]);
@@ -56,9 +67,9 @@ export function doorVisualHingeEndpoint(
 /** The signed angle is world-space; a mirror changes handedness. Untargeted
  * doors retain their accepted index-based pose, including double pantry leaves. */
 export function doorVisualSwingAngleDeg(
-  opening: Record<string, unknown>, closed: NumericPoint, inwardNormal: NumericPoint | null, leafIndex = 0,
+  opening: Record<string, unknown>, closed: NumericPoint, inwardNormal: NumericPoint | null, leafIndex = 0, useAuthoredAngle = false,
 ): number {
-  const angle = doorVisualOpenAngleDeg(opening);
+  const angle = doorVisualOpenAngleDeg(opening, useAuthoredAngle);
   const cross = inwardNormal ? closed[0] * inwardNormal[1] - closed[1] * inwardNormal[0] : 0;
   return angle * (Math.abs(cross) > 1e-7 ? Math.sign(cross) : leafIndex === 0 ? 1 : -1);
 }

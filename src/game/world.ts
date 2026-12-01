@@ -655,9 +655,8 @@ export const BUNDANG_TRAVERSAL_OPENINGS: BundangTraversalOpeningV1 = {
   schemaVersion: 1,
   openingTypes: ['interior-door', 'entry-door', 'passage'],
   clearanceCells: 0.52,
-  // A small allowance at each jamb accommodates the half-metre movement grid:
-  // 0.38 cells is 19 cm on the Bundang plans, 4 cm more than before. The
-  // allowance is only used for a wall collinear with an actual opening.
+  // Allow the feet to approach a collinear opening face on the half-metre
+  // grid; this normal-direction clearance never extends its physical width.
   jambToleranceCells: 0.38,
 };
 
@@ -687,7 +686,7 @@ function movementWallIntersection(
   const offsetY = wallStart.y - from.y;
   const moveRatio = (offsetX * wallY - offsetY * wallX) / denominator;
   const wallRatio = (offsetX * moveY - offsetY * moveX) / denominator;
-  return moveRatio > 0.02 && moveRatio < 0.98 && wallRatio >= -0.01 && wallRatio <= 1.01
+  return moveRatio >= -1e-7 && moveRatio <= 1 + 1e-7 && wallRatio >= -1e-7 && wallRatio <= 1 + 1e-7
     ? { x: from.x + moveX * moveRatio, y: from.y + moveY * moveRatio } : null;
 }
 
@@ -737,12 +736,18 @@ function wallAllowsTraversalPoint(
   const lineDistance = (candidate: CollisionPoint): number => Math.abs(
     (candidate.x - wallStart.x) * dy - (candidate.y - wallStart.y) * dx,
   ) / length;
-  return traversalOpenings(object).some(({ start, end }) =>
+  return traversalOpenings(object).some(({ start, end }) => {
     // Forty-millimetre shared-wall face steps must behave identically under
     // rotation/reflection; .08 cells is otherwise a floating-point boundary.
-    lineDistance(start) <= 0.08 + 1e-7 && lineDistance(end) <= 0.08 + 1e-7
-      && collisionDistance(point, start, end) <= BUNDANG_TRAVERSAL_OPENINGS.jambToleranceCells,
-  );
+    if (lineDistance(start) > 0.08 + 1e-7 || lineDistance(end) > 0.08 + 1e-7
+      || collisionDistance(point, start, end) > BUNDANG_TRAVERSAL_OPENINGS.jambToleranceCells) return false;
+    // Grid clearance for a door approach must not cut into its solid jamb.
+    // Project onto the actual aperture; include grid-aligned endpoints.
+    const ox = end.x - start.x, oy = end.y - start.y;
+    const along = (point.x - start.x) * ox + (point.y - start.y) * oy;
+    const lengthSquared = ox * ox + oy * oy;
+    return lengthSquared > 1e-7 && along >= -1e-7 && along <= lengthSquared + 1e-7;
+  });
 }
 
 function pointInsidePolygon(point: [number, number], polygon: [number, number][]): boolean {

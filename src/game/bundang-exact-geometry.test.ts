@@ -59,6 +59,19 @@ describe('offline exact geometry runtime', () => {
     expect(stale.geometry).toBe(staleSource);
   });
 
+  it('keeps the rendered basin footprint equal to the physical stock fixture in every bathroom', () => {
+    for (const [unit, source] of sources) {
+      const apartment = structuredClone(source);
+      expect(unit === '55B' ? applyBundang55BGeometry(apartment) : applyBundangExactGeometry(apartment)).toBe(true);
+      const geometry = apartment.geometry!;
+      const rooms = geometry.optionAnchors!.bathrooms as Record<string, { basin: { dimensionsMeters: number[] } }>;
+      for (const roomId of ['bathroom-1', 'bathroom-2']) {
+        const physical = geometry.interiorProps!.find(prop => prop.anchorId === `${roomId}.basin`);
+        expect(rooms[roomId].basin.dimensionsMeters, `${unit} ${roomId}`).toEqual(physical?.dimensionsMeters);
+      }
+    }
+  });
+
   it('moves source-owned products as rigid shapes, not stretched furniture, and leaves saved/user props untouched', () => {
     const apartment = structuredClone(sources.get('55A')!);
     const product: ApartmentInteriorProp = { id: 'fixed-test', assetId: 'fixed-product', positionMeters: [3.25, 6.5],

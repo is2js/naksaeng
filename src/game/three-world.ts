@@ -7,7 +7,7 @@ import { createDownlightSpill } from './downlight-spill';
 import { laserPointerWorldPoint } from './laser-pointer-projection';
 import { apartmentWindowPaneProfile } from './apartment-window-pane';
 import { createEntrySlidingPanel, createEntrySlidingRail } from './entry-partition-model';
-import { bundangServiceDoorInwardNormalWorld, doorVisualHingeEndpoint, doorVisualSwingAngleDeg } from './door-visual-pose';
+import { bathroomDoorInwardNormalWorld, bundangServiceDoorInwardNormalWorld, doorVisualHingeEndpoint, doorVisualSwingAngleDeg } from './door-visual-pose';
 import {
   apartmentPropPlacement,
   apartmentSolidBlockVisualFootprint,
@@ -2026,9 +2026,8 @@ export class ThreeWorldRenderer {
     let fadedCount = 0;
     const visibleWallOccluders: Array<{ mesh: THREE.Mesh; opacity: number }> = [];
     const occluders = [...this.structureOccluders, ...this.finishOccluders];
-    // Small bathrooms can show the actor beside a toilet while a nearby wall
-    // still covers the fixture. Add a second sightline only inside the same
-    // bathroom and only to its nearby toilet; physical geometry is untouched.
+    // Keep the nearby basin and toilet readable behind the forward bathroom
+    // wall or door without changing their collision geometry.
     const fixtureTargets = focusActor && this.world
       ? nearbyBathroomFixtureTargets(this.apartment, this.renderedProps?.values() || [],
         { x: focusActor.displayX, y: focusActor.displayY }).map(([x, y]): NumericPoint => {
@@ -2083,7 +2082,8 @@ export class ThreeWorldRenderer {
     const height = Math.max(0.2, finite(opening.leafHeightMeters, finite(opening.heightMeters, 2.1) * 0.92) / cellSize);
     const thickness = Math.max(0.04, finite(opening.leafThicknessMeters, 0.045) / cellSize);
     const center = new THREE.Vector3().addVectors(start, end).multiplyScalar(0.5);
-    const inwardNormal = bundangServiceDoorInwardNormalWorld(object, opening);
+    const bathroomNormal = bathroomDoorInwardNormalWorld(object, opening);
+    const inwardNormal = bathroomNormal ?? bundangServiceDoorInwardNormalWorld(object, opening);
     const hingeEndpoint = doorVisualHingeEndpoint(object, opening);
     for (let index = 0; index < leafCount; index += 1) {
       const panel = new THREE.Mesh(new THREE.BoxGeometry(leafWidth, height, thickness), this.material('#b8afa3', { roughness: 0.68 }));
@@ -2093,7 +2093,7 @@ export class ThreeWorldRenderer {
       const closed = new THREE.Vector2((handle.x - hinge.x) * widthScale, (handle.z - hinge.z) * widthScale);
       let opened = closed.clone();
       if (!['closed', 'closed-passable'].includes(String(opening.leafState || 'open'))) {
-        const angle = doorVisualSwingAngleDeg(opening, [closed.x, closed.y], inwardNormal, index) * Math.PI / 180;
+        const angle = doorVisualSwingAngleDeg(opening, [closed.x, closed.y], inwardNormal, index, Boolean(bathroomNormal)) * Math.PI / 180;
         opened.rotateAround(new THREE.Vector2(0, 0), angle);
       }
       panel.position.set(hinge.x + opened.x / 2, height / 2, hinge.z + opened.y / 2);
@@ -2105,6 +2105,10 @@ export class ThreeWorldRenderer {
       panel.userData.doorHingeEndpoint = hingeAtStart ? 'a' : 'b';
       if (inwardNormal) panel.userData.doorSwingDirection = 'inward';
       this.structureRoot.add(panel);
+      if (bathroomNormal) this.structureOccluders.push({
+        mesh: panel, segments: [[ [hinge.x, hinge.z], [hinge.x + opened.x, hinge.z + opened.y] ]],
+        contactHalfThickness: thickness / 2, baseOpacity: 1, currentOpacity: 1, castsShadow: false,
+      });
     }
   }
 

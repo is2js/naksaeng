@@ -88,13 +88,18 @@ export function applyBundangExactGeometry(apartment: WorldObject): boolean {
   };
   const spatialKeys = new Set(['positionMeters', 'labelPointMeters', 'textPoint', 'startMeters', 'endMeters', 'centerMeters', 'a', 'b']);
   const polygonKeys = new Set(['footprintPolygonMeters', 'polygon', 'wallAttachmentSegmentMeters']);
+  // Bathroom basins/toilets in optionAnchors reference a stock product by
+  // their key, not an assetId. Treat them like their interiorProps counterparts:
+  // moving a wall relocates the product but must not stretch its footprint.
+  const fixtureAnchors = new Set(Object.values((source.optionAnchors?.bathrooms ?? {}) as Record<string, Row>)
+    .flatMap(room => [room.basin, room.toilet, room.wetFixture]));
   const mapNode = (node: unknown, ceiling = false): unknown => {
     if (Array.isArray(node)) return node.map(value => mapNode(value, ceiling));
     if (!node || typeof node !== 'object') return node;
     const row = node as Row;
     if (userOwned(row)) return structuredClone(row);
     const oldPosition = point(row.positionMeters);
-    const product = Boolean(row.assetId && oldPosition && !surfaceFinish(row));
+    const product = Boolean((row.assetId || fixtureAnchors.has(row)) && oldPosition && !surfaceFinish(row));
     const newPosition = oldPosition ? attachedPoint(oldPosition) : null;
     const translation: Point = oldPosition && newPosition ? [newPosition[0] - oldPosition[0], newPosition[1] - oldPosition[1]] : [0, 0];
     const mapPoint = (value: Point): Point => product

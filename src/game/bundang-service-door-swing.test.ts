@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { type NumericPoint } from './apartment-transform';
 import { applyBundangMeasuredGeometry } from './bundang-measured-geometry';
 import { bundangServiceDoorInwardNormalWorld, doorVisualHingeEndpoint, INTERIOR_DOOR_VISUAL_OPEN_ANGLE_DEG } from './door-visual-pose';
-import { applyPlanVariant, type ApartmentPlanVariant } from './plan-variants';
+import { applyPlanVariant, availablePlanVariants, type ApartmentPlanVariant } from './plan-variants';
 import { readBundangPrototypeApartments } from './test-support/bundang-prototypes';
 import { ThreeWorldRenderer } from './three-world';
 import type { ApartmentPointObject, StaticMapEntry, WorldData, WorldObject } from './types';
@@ -25,7 +25,7 @@ function scene(unitType: string, variant: ApartmentPlanVariant) {
     width: 64, height: 64, objects: [apartment], blocked } as WorldData;
   applyPlanVariant(world, variant);
   const renderer = Object.create(ThreeWorldRenderer.prototype) as any;
-  Object.assign(renderer, { world, structureRoot: new THREE.Group() });
+  Object.assign(renderer, { world, structureRoot: new THREE.Group(), structureOccluders: [] });
   return { source, apartment, renderer };
 }
 
@@ -123,6 +123,29 @@ describe('서비스 문의 실내 방향 시각 열림', () => {
       expect(JSON.stringify(apartment)).toBe(apartmentBefore);
       expect(JSON.stringify(source)).toBe(sourceBefore);
     } finally { dispose(renderer); }
+  });
+
+  it('모든 제공 평면의 두 욕실 문짝은 통로를 비우고 실제 욕실 안쪽으로 열린다', () => {
+    for (const unitType of unitTypes) for (const variant of availablePlanVariants(unitType)) {
+      const { apartment, renderer } = scene(unitType, variant);
+      const { optionAnchors, roomZones, openings } = apartment.geometry!;
+      try {
+        for (const [id, anchor] of Object.entries(optionAnchors!.bathrooms as Record<string, { facesOpeningId: string }>)) {
+          const opening = openings!.find(row => row.id === anchor.facesOpeningId)!;
+          const { start, end, leaves } = render(renderer, apartment, opening);
+          const hinge = opening.hingeEndpoint === 'a' ? start : end;
+          const opposite = hinge === start ? end : start;
+          const closed = new THREE.Vector2(opposite.x - hinge.x, opposite.z - hinge.z).normalize();
+          const posed = new THREE.Vector2(leaves[0].position.x - hinge.x, leaves[0].position.z - hinge.z).normalize();
+          const bounds = roomZones!.find(row => row.id === id)!.boundsMeters as number[];
+          const center = renderer.localPoint(apartment, [(bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2]);
+          expect(closed.angleTo(posed) * 180 / Math.PI).toBeCloseTo(82, 6);
+          const across = new THREE.Vector2(-closed.y, closed.x);
+          expect(posed.dot(across) * across.dot(new THREE.Vector2(center.x - hinge.x, center.z - hinge.z))).toBeGreaterThan(0);
+          expect(renderer.structureOccluders.at(-1).mesh).toBe(leaves[0]);
+        }
+      } finally { dispose(renderer); }
+    }
   });
 
   it('실제 서비스 문의 닫힘·숨김 상태와 서비스 외 문의 기존 시각 계약을 유지한다', () => {

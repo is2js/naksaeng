@@ -23,6 +23,15 @@ describe('bathroom fixture sight target', () => {
       expect(nearbyBathroomFixtureTargets(apartment, [toilet], apartmentUnitWorldPoint(apartment, [.2, 3.7]))).toEqual([]);
     });
   }
+  it('reveals both fixtures from the real entrance, but not through adjoining corridor walls', () => {
+    const apartment = { ...source, geometry: { ...source.geometry, optionAnchors: { bathrooms: {
+      'bathroom-2': { facesOpeningId: 'bath-opening' },
+    } }, openings: [{ id: 'bath-opening', type: 'interior-door', a: [1.82, 4], b: [1.82, 4.8] }] } };
+    const basin = { ...toilet, id: 'basin', assetId: 'vanity-basin-compact', positionMeters: [.6, 4.7] };
+    expect(nearbyBathroomFixtureTargets(apartment, [basin, toilet], apartmentUnitWorldPoint(apartment, [2, 4.4]))).toHaveLength(2);
+    expect(nearbyBathroomFixtureTargets(apartment, [basin, toilet], apartmentUnitWorldPoint(apartment, [2, 5.4]))).toHaveLength(0);
+    expect(nearbyBathroomFixtureTargets(apartment, [basin, toilet], apartmentUnitWorldPoint(apartment, [2, 4.9]))).toHaveLength(0);
+  });
   it('measures only finite segments and rejects missing or unrelated fixture data', () => {
     expect(distanceToOcclusionSegment([2, 2], [0, 0], [1, 0])).toBeCloseTo(Math.sqrt(5));
     expect(nearbyBathroomFixtureTargets(source, [{ ...toilet, assetId: 'wardrobe' }], { x: 20, y: 18 })).toEqual([]);

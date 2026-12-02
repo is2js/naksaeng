@@ -1,5 +1,5 @@
 import { escapeHtml, resolveProjectUrl } from './base';
-import { schedulePlaygroundHit } from './playground-hit';
+import { playgroundHitHeader, schedulePlaygroundHit, setHitDashboardAccess } from './playground-hit';
 import type { ShowcaseCatalog } from './types';
 import {
   BUNDANG_HOUSEHOLD_CATALOG,
@@ -165,7 +165,7 @@ export function householdShellHeader(exportId: string, fallback = false, overvie
       <a href="${resolveProjectUrl('guides/')}">가이드</a>
     </nav>
     <div class="household-header-actions" aria-label="세대 메뉴">
-      <span class="playground-hit-badge playground-hit-header" data-hit-slot hidden aria-label="누적 방문"><span aria-hidden="true">HIT</span> <strong></strong></span>
+      ${playgroundHitHeader}
       ${operator ? `<a class="household-header-action" href="${householdHref}" aria-label="${householdLabel}"><span>${householdLabel}</span><small aria-hidden="true">${overview ? '선택' : '현황'}</small></a>` : ''}
       ${showStorageControls ? '<button type="button" id="selector-open-storage" class="household-header-action" aria-label="저장 관리"><span>저장 관리</span><small aria-hidden="true">저장</small></button>' : ''}
       <div class="build-chip" title="현재 정적 자산 스냅샷">
@@ -261,6 +261,7 @@ export function waitForHouseholdSelection(
       ${shareAuthentication ? '' : householdStorageDialogMarkup()}
     </div>`;
 
+    setHitDashboardAccess(householdVerificationIsOperator());
     const shell = mount.querySelector<HTMLElement>('.household-selector-shell')!;
     const picker = mount.querySelector<HTMLElement>('#household-building-picker');
     const detail = mount.querySelector<HTMLElement>('#household-building-detail');

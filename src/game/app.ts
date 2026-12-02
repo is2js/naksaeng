@@ -1,5 +1,5 @@
 import { escapeHtml, resolveProjectUrl, resolveReferencedUrl } from './base';
-import { schedulePlaygroundHit } from './playground-hit';
+import { playgroundHitHeader, schedulePlaygroundHit, setHitDashboardAccess } from './playground-hit';
 import '../styles/share-dialog.css';
 import '../styles/room-zone-notice.css';
 import { RoomZoneNotice } from './room-zone-notice';
@@ -551,6 +551,7 @@ export class ShowcaseApp {
   resume(): void {
     if (this.destroyed || !this.suspended) return;
     this.suspended = false;
+    setHitDashboardAccess(readHouseholdVerificationSession()?.role === 'operator');
     this.laserReferenceNotice.resume();
     this.pressedKeys.clear();
     if (!this.animationFrame && this.world) this.animationFrame = requestAnimationFrame(this.tick);
@@ -616,7 +617,7 @@ export class ShowcaseApp {
             <a data-open-guide="playground" data-guide-page="playground" href="${guidePageUrl('playground', this.playgroundReturnUrl())}">가이드</a>
           </nav>
           <div class="playground-header-actions">
-          <span class="playground-hit-badge playground-hit-header" data-hit-slot hidden aria-label="누적 방문"><span aria-hidden="true">HIT</span> <strong></strong></span>
+          ${playgroundHitHeader}
           <div class="build-chip" title="현재 정적 자산 스냅샷">
             <span class="status-dot ${fallback ? 'is-amber' : ''}"></span>
             <span><small>STATIC BUILD</small><b>${escapeHtml(this.catalog.exportId)}</b></span>
@@ -931,6 +932,7 @@ export class ShowcaseApp {
         </form>
       </dialog>
     `;
+    setHitDashboardAccess(operator);
   }
 
   private createActors(): void {

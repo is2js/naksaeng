@@ -14,26 +14,45 @@ const privateRequest = {
   credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error',
 } as const;
 
-let displayedTotal: string | null = null;
+export const playgroundHitHeader = '<a class="playground-hit-badge playground-hit-header" data-hit-badge data-hit-slot hidden><span>HIT</span> <strong></strong></a>';
+let display: { total: string; dashboard: string } | null = null;
+let operatorMode = false;
+
+/** Presentation only. Changing roles must never trigger or modify an analytics request. */
+export function setHitDashboardAccess(isOperator: boolean): void {
+  operatorMode = isOperator;
+  syncHitSlots();
+}
+
 function syncHitSlots(): void {
-  if (displayedTotal === null) return;
-  document.querySelectorAll<HTMLElement>('[data-hit-slot]').forEach((slot) => {
-    const number = slot.querySelector<HTMLElement>('strong');
-    if (!number) return;
-    number.textContent = displayedTotal;
-    slot.hidden = false;
+  if (!display) return;
+  const { total, dashboard } = display;
+  document.querySelectorAll<HTMLAnchorElement>('[data-hit-badge]').forEach((badge) => {
+    const number = badge.querySelector<HTMLElement>('strong');
+    if (number) number.textContent = total;
+    badge.hidden = false;
+    if (operatorMode) {
+      const action = 'GoatCounter 대시보드 열기 (새 탭)';
+      badge.setAttribute('href', dashboard);
+      badge.setAttribute('target', '_blank');
+      badge.setAttribute('rel', 'noopener noreferrer');
+      badge.setAttribute('referrerpolicy', 'no-referrer');
+      badge.setAttribute('title', action);
+      badge.setAttribute('aria-label', '누적 방문 ' + total + '회 · ' + action);
+    } else {
+      for (const name of ['href', 'target', 'rel', 'referrerpolicy', 'title', 'aria-label']) badge.removeAttribute(name);
+    }
   });
 }
 
-async function displayAndCount(card: HTMLElement, number: HTMLElement): Promise<void> {
+async function displayAndCount(card: HTMLElement): Promise<void> {
   try {
     const response = await fetch(entry + 'hit-counter.json', {
       ...privateRequest, mode: 'same-origin', cache: 'no-cache',
     });
     const snapshot: unknown = response.ok ? await response.json() : null;
     if (!isSnapshot(snapshot)) return;
-    displayedTotal = snapshot.total.toLocaleString('ko-KR');
-    number.textContent = displayedTotal;
+    display = { total: snapshot.total.toLocaleString('ko-KR'), dashboard: 'https://' + snapshot.site + '.goatcounter.com/' };
     card.hidden = false;
     syncHitSlots();
 
@@ -56,8 +75,7 @@ export function schedulePlaygroundHit(): void {
   syncHitSlots();
   if (scheduled) return;
   const card = document.querySelector<HTMLElement>('[data-hit-card]');
-  const number = card?.querySelector<HTMLElement>('[data-hit-total]');
-  if (!card || !number) return;
+  if (!card) return;
   scheduled = true; // One document visit; retries, SPA transitions and BFCache restores do not re-count.
   function afterPaint(): void {
     if (document.visibilityState === 'hidden') {
@@ -67,7 +85,7 @@ export function schedulePlaygroundHit(): void {
     requestAnimationFrame(() => requestAnimationFrame(() => {
       const run = () => {
         if (document.visibilityState === 'hidden') afterPaint();
-        else void displayAndCount(card!, number!);
+        else void displayAndCount(card!);
       };
       if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(run, { timeout: 2000 });
       else window.setTimeout(run, 200);

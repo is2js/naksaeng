@@ -4,7 +4,7 @@ title: 방문 통계·HIT 관리
 shortTitle: 방문 통계
 category: 운영자
 summary: GoatCounter에서 놀이터 방문 통계를 확인하고 공개 HIT 숫자와 GitHub 배포 상태를 점검하는 방법입니다.
-updatedAt: 2026-12-01
+updatedAt: 2026-12-02
 order: 96
 operatorOnly: true
 ---
@@ -15,7 +15,7 @@ operatorOnly: true
 
 ## 일별 방문 확인
 
-1. [분퍼빌 GoatCounter 대시보드](https://bunfirvil-play.goatcounter.com/)에 접속해 GoatCounter 계정으로 로그인합니다. 놀이터의 운영자 인증과는 별도 로그인입니다.
+1. 놀이터 운영자 모드에서 상단 또는 하단의 **HIT ↗** 카드를 누르면 [분퍼빌 GoatCounter 대시보드](https://bunfirvil-play.goatcounter.com/)가 새 탭에서 열립니다. GoatCounter에 로그인되어 있지 않다면 별도로 로그인하세요. 일반 방문자에게는 숫자만 표시됩니다.
 2. 화면 상단의 날짜 범위를 선택하고, `View by: day`를 선택하면 날짜별 추이를 볼 수 있습니다.
 3. `Pages`에서 `/playground`를 확인합니다. 놀이터 방문만 이 고정 경로로 집계하며 동·호수, 닉네임, 주소의 검색어는 전송하지 않습니다.
 4. 숫자가 바로 보이지 않으면 잠시 기다린 뒤 새로고침하고, 날짜 범위와 광고 차단 설정도 확인합니다. 사생활 보호 설정이나 네트워크 차단 등으로 일부 방문이 집계되지 않을 수 있습니다.

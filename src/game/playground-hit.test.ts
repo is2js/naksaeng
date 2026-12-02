@@ -14,10 +14,16 @@ async function fixture(options: {
   const label = { textContent: '' };
   const card = { querySelector: () => label, hidden: true };
   const slotLabel = { textContent: '' };
-  const slot = { querySelector: () => slotLabel, hidden: true };
+  function badge(number: typeof label) {
+    const attributes = new Map<string, string>();
+    return { querySelector: () => number, hidden: true, attributes,
+      setAttribute: (name: string, value: string) => attributes.set(name, value),
+      removeAttribute: (name: string) => attributes.delete(name) };
+  }
+  const slot = badge(slotLabel), footerBadge = badge(label);
   const doc = {
     querySelector: () => card, visibilityState: options.hidden ? 'hidden' : 'visible',
-    querySelectorAll: () => [slot],
+    querySelectorAll: () => [slot, footerBadge],
     addEventListener: (_: string, listener: () => void) => listeners.push(listener),
     get referrer(): never { throw new Error('must never read referrer'); },
   };
@@ -39,18 +45,39 @@ async function fixture(options: {
   vi.stubGlobal('requestAnimationFrame', (cb: () => void) => frames.push(cb));
   vi.stubGlobal('navigator', options.prefs ?? {});
   vi.stubGlobal('fetch', network);
-  const { schedulePlaygroundHit: ready } = await import('./playground-hit');
+  const { schedulePlaygroundHit: ready, setHitDashboardAccess: access } = await import('./playground-hit');
   async function settle() {
     while (frames.length) frames.shift()!();
     while (idle.length) idle.shift()!();
     await new Promise(resolve => setTimeout(resolve, 0));
   }
-  return { ready, settle, frames, idle, listeners, network, card, label, slot, slotLabel, doc };
+  return { ready, access, settle, frames, idle, listeners, network, card, label, slot, footerBadge, slotLabel, doc };
 }
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe('public HIT card', () => {
+  it.each([true, false])('links both badges only in operator mode, including authentication before snapshot: %s', async early => {
+    const f = await fixture();
+    f.ready();
+    if (early) f.access(true);
+    await f.settle();
+    const badges = [f.slot, f.footerBadge];
+    if (!early) {
+      expect(badges.every(b => !b.attributes.has('href'))).toBe(true);
+      f.access(true);
+    }
+    for (const { attributes } of badges) {
+      expect(attributes.get('href')).toBe('https://fixture-only.goatcounter.com/');
+      expect(attributes.get('target')).toBe('_blank');
+      expect(attributes.get('rel')).toBe('noopener noreferrer');
+      expect(attributes.get('referrerpolicy')).toBe('no-referrer');
+      expect(attributes.get('aria-label')).toContain('12,345');
+    }
+    f.access(false);
+    expect(badges.every(b => !b.attributes.size && !b.hidden)).toBe(true);
+    expect(f.network).toHaveBeenCalledTimes(2);
+  });
   it('is inert on import and waits for the UI, two frames and idle time; multiple ready events count once', async () => {
     const f = await fixture();
     expect(f.network).not.toHaveBeenCalled();

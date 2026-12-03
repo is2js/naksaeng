@@ -92,6 +92,7 @@ function reconcileChildren(current: Node, desired: Node): void {
 const paymentStageId = (due: string) => `calculator-payment-stage-${paymentDeadlineForDue(due).id}`;
 
 class CalculatorApp {
+  private readonly embedded = window.parent !== window && new URLSearchParams(window.location.search).get('embed') === 'options';
   private readonly context = readSaleCalculatorLaunchContext();
   private readonly verification = readHouseholdVerificationSession();
   private options: SaleCalculatorOptionLineV1[] = [];
@@ -129,6 +130,10 @@ class CalculatorApp {
     if (this.context) Object.assign(this, readSaleCalculatorPreferences({ unitType: this.context.unitType, floorBand: this.context.priceFloorBand }) ?? {});
     // Older session preferences may contain the former optional-off state.
     this.mortgageEnabled = true;
+    if (this.embedded) {
+      this.mount.classList.add('calculator-embedded');
+      this.bindEmbeddedNavigation();
+    }
     window.addEventListener('beforeprint', () => this.preparePrint());
     window.addEventListener('afterprint', () => { this.restorePrintState?.(); this.restorePrintState = null; this.refreshCountdowns(); });
     document.addEventListener('visibilitychange', this.scheduleCountdownRefresh);
@@ -139,6 +144,42 @@ class CalculatorApp {
   private get unitType(): BundangSaleUnitType { return this.context!.unitType as BundangSaleUnitType; }
   private get floor(): BundangSaleFloorBand { return toFloor(this.context!.priceFloorBand); }
   private get minus(): boolean { return (this.context!.optionIds ?? []).includes(BUNDANG_MINUS_OPTION_ID); }
+
+  private notifyOptions(action: 'ready' | 'close' | 'reselect' | 'error'): void {
+    if (this.embedded) window.parent.postMessage({ type: 'bunfirvil:calculator', action }, window.location.origin);
+  }
+
+  private bindEmbeddedNavigation(): void {
+    document.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return;
+      // One Escape must close only one layer, including while the key is held down.
+      event.preventDefault();
+      if (event.repeat) return;
+      if (this.mount.querySelector('#calculator-stage-guide-dialog[open]')) this.closePaymentGuide();
+      else this.notifyOptions('close');
+    });
+    this.mount.addEventListener('click', event => {
+      const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a[href]') : null;
+      if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) return;
+      if (link.id === 'calculator-reselect-household' || link.matches('.brand, .topnav a:first-child')) {
+        event.preventDefault();
+        this.notifyOptions(link.id === 'calculator-reselect-household' ? 'reselect' : 'close');
+      } else if (link.matches('.skip-link, .topnav a.is-active')) {
+        // Native fragment navigation would insert an iframe entry before the modal's Back entry.
+        event.preventDefault();
+        const main = this.mount.querySelector<HTMLElement>('#calculator-main');
+        if (main) { main.tabIndex = -1; main.focus(); main.scrollIntoView({ block: 'start' }); }
+      }
+    });
+  }
+
+  private configureEmbeddedLinks(root: ParentNode): void {
+    if (!this.embedded) return;
+    for (const link of root.querySelectorAll<HTMLAnchorElement>('a[href^="../guides/"],a[href^="../documents/"],a[href^="../households/"]')) {
+      link.target = '_blank';
+      link.relList.add('noopener', 'noreferrer');
+    }
+  }
 
   async start(): Promise<void> {
     if (!this.ready) { this.renderRecovery(); return; }
@@ -156,6 +197,12 @@ class CalculatorApp {
     }
     this.render();
     this.scheduleCountdownRefresh();
+    this.notifyOptions('ready');
+  }
+
+  reportStartupFailure(error: unknown): void {
+    if (!this.embedded) throw error;
+    this.notifyOptions('error');
   }
 
   private calculate(): Quote {
@@ -219,6 +266,8 @@ class CalculatorApp {
 
   private renderRecovery(message = '이 계산기는 인증된 쇼케이스 선택과 계산기 실행 컨텍스트가 있어야 열립니다. 개인정보나 동·호 정보는 이 화면에 표시하지 않습니다.'): void {
     this.mount.innerHTML = `<main class="recovery-shell"><section class="recovery-card"><p class="eyebrow">SALE CALCULATOR / ACCESS REQUIRED</p><h1>계산 정보를 복구할 수 없습니다.</h1><p>${escape(message)}</p><a id="calculator-reselect-household" class="primary-link" href="../">세대 다시 선택</a><a class="muted-link" href="../guides/">공개 가이드 보기</a></section></main>`;
+    this.configureEmbeddedLinks(this.mount);
+    this.notifyOptions('ready');
   }
 
   private render(): void {
@@ -242,6 +291,7 @@ class CalculatorApp {
       ${this.paymentGuideDialogMarkup()}</main><footer class="calculator-footer"><span>BUNFIRVIL · STATIC FRONTEND</span><span>개인정보·인증값은 인쇄물과 계산 URL에 포함하지 않습니다.</span></footer></div>`;
     const template = document.createElement('template');
     template.innerHTML = markup;
+    this.configureEmbeddedLinks(template.content);
     reconcileChildren(this.mount, template.content);
     for (const node of this.mount.querySelectorAll<HTMLDetailsElement>('details[id]')) {
       if (!node.classList.contains('payment-stage') && disclosureState.has(node.id)) node.open = disclosureState.get(node.id)!;
@@ -663,7 +713,11 @@ class CalculatorApp {
         destination?.querySelector<HTMLElement>(':scope > summary')?.focus({ preventScroll: true });
         return;
       }
-      if (target.id === 'calculator-return-options') { window.location.assign(this.context!.returnUrl!); return; }
+      if (target.id === 'calculator-return-options') {
+        if (this.embedded) this.notifyOptions('close');
+        else window.location.assign(this.context!.returnUrl!);
+        return;
+      }
       if (target.dataset.calculatorJump) {
         const destination = this.mount.querySelector<HTMLElement>(`#${target.dataset.calculatorJump}`);
         if (!destination) return;
@@ -838,4 +892,5 @@ class CalculatorApp {
 
 const mount = document.querySelector<HTMLElement>('#calculatorApp');
 if (!mount) throw new Error('Missing #calculatorApp mount');
-void new CalculatorApp(mount).start();
+const app = new CalculatorApp(mount);
+void app.start().catch(error => app.reportStartupFailure(error));

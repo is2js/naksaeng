@@ -2373,6 +2373,57 @@ input:focus-visible {
 #sale-calculator-dialog fieldset label { display: flex; align-items: center; gap: 8px; color: #c5d4d1; font-size: 13px; cursor: pointer; }
 #sale-calculator-dialog fieldset input { accent-color: var(--gold); }
 #sale-calculator-dialog fieldset label:has(input:checked) { color: #f0d18b; font-weight: 800; }
+
+/* Keep the playground mounted. Only the embedded quote scrolls, not its header or the option palette. */
+html:has(.sale-calculator-overlay[open]),
+body:has(.sale-calculator-overlay[open]) { overflow: hidden; overscroll-behavior: none; }
+.sale-calculator-overlay {
+  position: fixed; inset: 0; width: min(1340px, calc(100% - 40px));
+  height: min(1000px, calc(100vh - 40px)); height: min(1000px, calc(100dvh - 40px));
+  max-width: none; max-height: none; margin: auto; padding: 0; overflow: hidden;
+  border: 1px solid rgba(123, 191, 180, .32); border-radius: 14px;
+  background: var(--panel); color: var(--ink); box-shadow: 0 28px 88px #0009;
+}
+.sale-calculator-overlay::backdrop { background: rgba(1, 7, 10, .78); }
+.sale-calculator-panel { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.sale-calculator-header {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 8px clamp(14px, 2vw, 24px); border-bottom: 1px solid var(--line);
+  background: linear-gradient(110deg, #142c30, #0c1c21);
+}
+.sale-calculator-header h2 { margin: 0; font-size: clamp(16px, 1.5vw, 20px); }
+#sale-calculator-close {
+  flex: none; min-width: 44px; min-height: 44px; padding: 0 12px;
+  border: 1px solid rgba(131, 217, 198, .35); border-radius: 7px;
+  color: var(--ink); background: #143034; font-size: 13px; font-weight: 700; cursor: pointer;
+}
+#sale-calculator-close:is(:hover, :focus-visible) { color: var(--mint-bright); border-color: var(--mint); }
+.sale-calculator-content { position: relative; min-height: 0; min-width: 0; overflow: hidden; }
+#sale-calculator-frame { display: block; width: 100%; height: 100%; border: 0; background: var(--panel); }
+.sale-calculator-status {
+  position: absolute; inset: 0; z-index: 1; display: grid; place-content: center;
+  margin: 0; padding: 20px; background: var(--panel); color: var(--ink);
+  font-size: 14px; line-height: 1.6; text-align: center;
+}
+.sale-calculator-overlay[data-state="ready"] .sale-calculator-status,
+.sale-calculator-status[hidden] { display: none; }
+.sale-calculator-overlay:not([data-state="ready"]) #sale-calculator-frame { visibility: hidden; }
+
+@media (max-width: 760px), (pointer: coarse) and (max-height: 520px) {
+  .sale-calculator-overlay {
+    width: 100%; height: 100vh; height: 100dvh; margin: 0; border: 0; border-radius: 0;
+    padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+      env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  }
+  .sale-calculator-header { padding: 4px 12px; }
+}
+@media print {
+  /* The quote's print action prints its own document. Never print the background playground. */
+  body:has(.sale-calculator-overlay[open]) :not(:has(.sale-calculator-overlay)):not(.sale-calculator-overlay, .sale-calculator-overlay *) { display: none !important; }
+  .sale-calculator-overlay .sale-calculator-header, .sale-calculator-overlay .sale-calculator-status { display: none; }
+  .sale-calculator-overlay[open] { position: static; width: 100%; max-height: none; margin: 0; padding: 0; border: 0; box-shadow: none; }
+  .sale-calculator-overlay[open] .sale-calculator-panel { grid-template-rows: minmax(0, 1fr); }
+}
 .option-confirm-highlight { color: #fbbf24; font-weight: 850; }
 .option-confirm-actions { margin-top: 24px; display: flex; justify-content: flex-end; gap: 8px; }
 .option-confirm-actions button {

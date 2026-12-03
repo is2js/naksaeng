@@ -5,6 +5,8 @@ import '../styles/room-zone-notice.css';
 import { RoomZoneNotice } from './room-zone-notice';
 import { loadCatalog, mapFromQuery } from './catalog';
 import { hasValidMapQuery } from './household-catalog';
+import { saleCalculatorOverlayMarkup, SaleCalculatorOverlay } from './sale-calculator-overlay';
+import { readSaleCalculatorPreferences } from './sale-calculator-preferences';
 import { waitForHouseholdSelection } from './household-selector';
 import { beginBuildingMapLoad } from '../site-preview/building-map-load';
 import {
@@ -265,6 +267,7 @@ export class ShowcaseApp {
   private readonly frameMetrics = new FrameMetrics();
   private minimap!: FloorPlanMinimap;
   private floorplanReferenceDialog: FloorplanReferenceDialog | null = null;
+  private saleCalculatorOverlay: SaleCalculatorOverlay | null = null;
   private readonly abortController = new AbortController();
   private selectedOptionIds: string[] = [];
   private cursorScreenPoint: { x: number; y: number } | null = null;
@@ -511,7 +514,7 @@ export class ShowcaseApp {
     this.paintSharedMapIdentity();
     if (this.mobileLayout) window.scrollTo({ top: 0, behavior: 'instant' });
 
-    this.animationFrame = requestAnimationFrame(this.tick);
+    if (!this.suspended && !this.animationFrame) this.animationFrame = requestAnimationFrame(this.tick);
     this.toast(fallback ? '생성 자산 대기 중 · 안전한 프리뷰 모드로 실행합니다.' : '정적 자산 스냅샷을 불러왔습니다.', fallback ? 'notice' : 'success');
   }
 
@@ -549,7 +552,7 @@ export class ShowcaseApp {
   }
 
   resume(): void {
-    if (this.destroyed || !this.suspended) return;
+    if (this.destroyed || !this.suspended || this.saleCalculatorOverlay?.isOpen) return;
     this.suspended = false;
     setHitDashboardAccess(readHouseholdVerificationSession()?.role === 'operator');
     this.laserReferenceNotice.resume();
@@ -866,10 +869,11 @@ export class ShowcaseApp {
         </form>
       </dialog>
 
-      <dialog id="sale-calculator-dialog" class="option-confirm-dialog">
+      ${saleCalculatorOverlayMarkup}
+      <dialog id="sale-calculator-dialog" class="option-confirm-dialog" aria-labelledby="sale-calculator-route-title">
         <form method="dialog">
           <p class="eyebrow">SALE CALCULATOR</p>
-          <h2>분양가 계산 기준 선택</h2>
+          <h2 id="sale-calculator-route-title">분양가 계산 기준 선택</h2>
           <p class="option-confirm-message">선택 옵션과 선택 세대의 타입·가격 층 구간을 계산기에 전달합니다. 동·호·닉네임은 저장하거나 전달하지 않습니다.</p>
           <fieldset>
             <legend>청약 구분</legend>
@@ -1107,6 +1111,28 @@ export class ShowcaseApp {
     }, { signal });
     const saleCalculatorDialog = this.get<HTMLDialogElement>('#sale-calculator-dialog');
     const saleCalculatorButton = this.get<HTMLButtonElement>('#open-sale-calculator');
+    saleCalculatorButton.setAttribute('aria-haspopup', 'dialog');
+    const rememberedRoute = (): SaleCalculatorApplicantRoute | undefined => {
+      const context = readSaleCalculatorHouseholdContext();
+      // A new household selection clears launch fields, even for the same type and floor band.
+      if (!context?.applicantRoute || context.unitType !== this.currentMap.unitType) return undefined;
+      return readSaleCalculatorPreferences({ unitType: context.unitType, floorBand: context.priceFloorBand })?.plan ?? context.applicantRoute;
+    };
+    const prepareCalculator = (route: SaleCalculatorApplicantRoute | undefined): boolean => {
+      if (!route || this.readOnlyShare || readSaleCalculatorHouseholdContext()?.unitType !== this.currentMap.unitType) return false;
+      try {
+        if (writeSaleCalculatorLaunchContext({
+          schemaVersion: 1, applicantRoute: route, optionIds: this.selectedOptionIds, returnUrl: window.location.href,
+        })) return true;
+      } catch { /* Storage may be blocked. Keep the current playground intact. */ }
+      this.toast('계산기 전달 정보를 준비하지 못했습니다. 세대를 다시 선택해 주세요.', 'notice');
+      return false;
+    };
+    const overlay = this.saleCalculatorOverlay = new SaleCalculatorOverlay(
+      this.get<HTMLDialogElement>('#sale-calculator-overlay'), saleCalculatorButton,
+      { pause: () => this.suspend(), resume: () => this.resume(), forward: () => prepareCalculator(rememberedRoute()),
+        reselect: () => this.get<HTMLButtonElement>('#choose-household').click() }, signal,
+    );
     saleCalculatorButton.addEventListener('click', () => {
       if (saleCalculatorButton.disabled) return;
       const householdContext = readSaleCalculatorHouseholdContext();
@@ -1118,6 +1144,11 @@ export class ShowcaseApp {
         window.location.assign(resolveProjectUrl(''));
         return;
       }
+      const previous = rememberedRoute();
+      if (previous) {
+        if (prepareCalculator(previous)) overlay.open();
+        return;
+      }
       saleCalculatorDialog.returnValue = 'cancel';
       saleCalculatorDialog.showModal();
     }, { signal });
@@ -1125,17 +1156,7 @@ export class ShowcaseApp {
       if (saleCalculatorDialog.returnValue !== 'confirm') return;
       const route = saleCalculatorDialog.querySelector<HTMLInputElement>('input[name="sale-calculator-route"]:checked')?.value as SaleCalculatorApplicantRoute | undefined;
       if (route !== 'pre-subscription' && route !== 'main-subscription') return;
-      const written = writeSaleCalculatorLaunchContext({
-        schemaVersion: 1,
-        applicantRoute: route,
-        optionIds: this.selectedOptionIds,
-        returnUrl: window.location.href,
-      });
-      if (!written) {
-        this.toast('계산기 전달 정보를 준비하지 못했습니다. 세대를 다시 선택해 주세요.', 'notice');
-        return;
-      }
-      window.location.assign(resolveProjectUrl('calculator/'));
+      if (prepareCalculator(route)) overlay.open();
     }, { signal });
     const storageDialog = this.get<HTMLDialogElement>('#storage-dialog');
     this.get<HTMLButtonElement>('#open-storage-manager').addEventListener('click', () => storageDialog.showModal(), { signal });

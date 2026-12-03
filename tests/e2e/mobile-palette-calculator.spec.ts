@@ -72,6 +72,7 @@ test('모바일 이름 칩은 맵 선택과 연결되고 계산기는 팔레트 
   test.setTimeout(process.env.CI ? 300_000 : 180_000);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(() => {
+    if (window !== window.parent) return;
     sessionStorage.setItem('bunfirvil:household-verification:v1', JSON.stringify({
       schemaVersion: 1, provider: 'google-apps-script', verifiedAt: Date.now(), role: 'verified', memberCodeRevision: 1,
       authRevision: 2, scope: 'playground', nickname: '모바일 확인',
@@ -262,9 +263,14 @@ test('모바일 이름 칩은 맵 선택과 연결되고 계산기는 팔레트 
   await expect(page.locator('input[name="sale-calculator-route"][value="main-subscription"]')).toBeChecked();
   await page.locator('input[name="sale-calculator-route"][value="pre-subscription"]').check();
   await page.locator('#sale-calculator-dialog button[value="confirm"]').click();
-  await expect(page).toHaveURL(/\/calculator\/$/);
+  await expect(page.locator('#sale-calculator-overlay')).toBeVisible();
+  await expect(page.frameLocator('#sale-calculator-frame').locator('#calculator-plan-pre')).toBeChecked();
   const saved = await page.evaluate(() => JSON.parse(sessionStorage.getItem('bunfirvil:sale-calculator:v1') || '{}'));
   expect(saved.optionIds.sort()).toEqual(['wide-plank-floor-finish', 'entry-pantry-system-shelf'].sort());
   expect(saved.applicantRoute).toBe('pre-subscription');
+  await page.locator('#sale-calculator-close').click();
+  await expect(page.locator('#sale-calculator-overlay')).toBeHidden();
+  await expect(button).toBeFocused();
+  await expect(chips).toHaveAttribute('data-identity-token', 'same-chips');
   expect(errors).toEqual([]);
 });
